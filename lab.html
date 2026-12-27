@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relay | Agent trust lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f1;color:#172f2a;font:15px/1.45 system-ui}main,header div{max-width:1180px;margin:auto;padding:0 24px}header{background:#102e29;color:white}header div,.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}header div{height:65px}strong{font-size:23px;letter-spacing:-1px}em{color:#b4ef91;font-style:normal}h1{font-size:32px;letter-spacing:-1.2px;margin:19px 0 4px}h2{font-size:17px;margin:0 0 10px}small,label,.tag{font:600 12px/1.5 monospace;letter-spacing:.5px;text-transform:uppercase}small{color:#637671}button,select,input{font:inherit;border:1px solid #cad5ce;background:white;color:inherit;padding:10px 14px;border-radius:8px}button{cursor:pointer;font-weight:600}button:hover{border-color:#147560;background:#e0f5eb}button:disabled{opacity:.45;cursor:default}#run{background:#12624e;color:white}#stop{color:#b63922}.grid{display:grid;grid-template-columns:1fr 1.1fr;gap:16px;margin:16px 0}section{background:white;border:1px solid #dbe2da;border-radius:14px;padding:18px;margin-bottom:14px}select{width:100%;margin:6px 0 12px}input{width:84px}#buttons{display:flex;gap:7px;flex-wrap:wrap}#buttons button{font-size:14px;flex:1;padding:9px 6px}.agent{display:grid;grid-template-columns:38px 1fr auto;align-items:center;gap:10px;border-top:1px solid #e8ece6;padding:9px 0}.icon{background:#dcefe8;border-radius:10px;text-align:center;font:bold 18px/38px monospace}.bad .icon{background:#ffe3d3}.score{font:700 19px monospace}p{margin:4px 0 10px;color:#52655f}#result{background:#153e36;color:white;padding:18px;border-radius:14px;min-height:119px;margin-bottom:14px}#result b{color:#bcf099;font-size:18px;display:block;margin-bottom:5px}#feed{max-height:340px;overflow:auto}.event{border-left:3px solid #80bea7;margin:10px 0;padding:2px 12px;font-size:14px}.warn{border-color:#e6875d}.tag{background:#d9edcc;padding:5px 10px;border-radius:20px}.muted{font-size:13px;color:#536960}#export{font-size:13px;padding:6px 10px}summary{cursor:pointer}details{margin-top:8px} @media(max-width:810px){.grid{display:block}header div,main{padding:0 12px}h1{font-size:26px}.row{gap:6px}header{font-size:12px}}
+
+#map{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:10px 0}
+#map button{padding:8px 12px;font-size:14px}
+#map .active{background:#dbf5d2;border-color:#388747}#map .failed{background:#ffe3d3;border-color:#c35328}
+#map button[aria-pressed=true]{outline:2px solid #183f35;outline-offset:2px}
+#message{width:100%;margin-bottom:12px}#feed{max-height:280px}#history{max-height:205px;overflow:auto}
+#inspect{min-height:44px}#map span{color:#768e85}
+</style>
+<header><div><strong><em>◈</em> Relay</strong><span>Agent trust lab &nbsp; / &nbsp; <em>● Local Python workers</em></span></div></header>
+<main><div class="row"><h1>Return request desk</h1><span id="status" class="tag">Ready</span></div>
+<p>Three agents review a fictional shop ticket. Every handoff requires a signed message.</p>
+<div class="grid"><div><section><h2>01 &nbsp; Test ticket</h2>
+<label for="ticket">Fictional examples</label><select id="ticket">
+<option>My headphones arrived broken. Can I send them back?</option>
+<option>I changed my mind about this jacket.</option>
+<option>The parcel contains the wrong item.</option>
+<option>What colour is the sky?</option></select><label for="message">Try your own fictional ticket</label><input id="message" maxlength="250" required>
+<div class="row"><span>Days since delivery &nbsp; <input id="days" type="number" min="0" max="365" value="18" aria-label="Days since delivery"></span><button id="run">Run team ▶</button><button disabled id="stop">■ Stop</button></div></section>
+<section><h2>02 &nbsp; Attack simulations</h2><div id="buttons"><button id="imp">Impersonation</button><button id="fake">Fake reviews</button><button id="bad">Bad work</button></div></section>
+<section><div class="row"><h2>Agent network</h2><small>Trust / 100</small></div>
+<div id="map"></div><p id="inspect"></p>
+<details><summary>How selection works</summary>Agents need the right permission and at least 40 points. Highest score wins, then alphabetical ID. Checked work earns 5 and rejected work costs 15. Attack scores start at 50 and stay separate.</details></section></div>
+<div><div id="result" aria-live="polite"><b>Awaiting a ticket</b>Start a run to see the recommendation and the policy behind it.</div>
+<section><div class="row"><h2>Decision trail</h2><button id="export">Save run JSON ↓</button></div><div id="feed">No activity yet.</div></section>
+<section><h2>Recent trust changes · normal runs</h2><div id="history"></div></section><section><h2>Shop policy · fictional</h2><div id="rules">Damage 30 days · Preference 14 days · Mismatch 7 days</div><div class="muted">Inclusive deadlines. Unknown requests go to a human. Local demo only. No refunds issued.</div></section></div></div></main>
+<script src="lab.js"></script></html>
