@@ -22,7 +22,7 @@ Open http://127.0.0.1:8000/ once startup completes. Use one server worker. Stop 
 
 1. Select fictional order ORD-1001. Check **Pause after each handoff**, then **Run team**. Iris identifies damage and nominates Pine. Click **Next** to see Pine compare two writers. Vale specializes in damage. Click **Next** again for a checked draft. Select any profile to see its owner, permission and assignment.
 2. Repeat with **Vale offline**. Sage takes over. The same work earns no new points, even for another writer. Select ORD-1002, change the example to a wrong item and restore all agents. Sage now wins on expertise.
-3. Try the battery example. A TF-IDF lookup suggests similar wording for human review. No approval or points are issued. A cracked wrong item has conflicting clues and is also deferred. Try “It is not at all broken, I love it”. The whole-message English negation filter runs before routing, hints and simulations. Even “does not fit” goes to a human.
+3. Try the battery example. A TF-IDF lookup suggests similar wording for human review. No approval or points are issued. A cracked wrong item has conflicting clues and is also deferred. Try “It is not at all broken, I love it”. “It won’t turn on” and “It doesn’t work” use the 30-day damage policy. “The jacket does not fit” and “I no longer want it” use the 14-day preference policy. The filter checks the rest of the message for other negation. Unresolved negation or conflicting categories trigger human review.
 4. **Stop** prevents the next handoff. A completed step stays credited. Pauses expire after two minutes. **Save JSON** exports the fictional ticket, candidate lists, score changes and operator status. This is an activity log, not a signed receipt.
 
 ### Run the attacks

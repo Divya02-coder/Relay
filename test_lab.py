@@ -99,10 +99,37 @@ class Lab(unittest.TestCase):
             self.simulate(mode)
         self.assertEqual(server.history(), before)
 
+    def test_negative_complaints(self):
+        cases = [("It won't turn on", "damage", 30),
+                 ("It doesn't work", "damage", 30),
+                 ("The jacket does not fit", "preference", 14),
+                 ("I no longer want it", "preference", 14),
+                 ("It DOESN’T   work!", "damage", 30),
+                 ("It will not turn on", "damage", 30),
+                 ("The coat doesn’t fit", "preference", 14),
+                 ("NO longer want it", "preference", 14)]
+        for text, category, limit in cases:
+            with self.subTest(text=text):
+                self.assertEqual(workers.match(text)["category"], category)
+                for day, expected in [(limit, "Within"), (limit + 1, "Outside")]:
+                    result = self.simulate(ticket=text, days=day)[-1]
+                    self.assertIn(expected, result["result"])
+                    self.assertIn(category, result["draft"])
+
+    def test_mixed_complaints(self):
+        for text in ["It won't turn on but it isn't broken", "I never said it doesn't work",
+                     "The wrong item does not fit", "I no longer want it because it's broken",
+                     "It does not fit and it doesn't work"]:
+            with self.subTest(text=text):
+                e = self.simulate(ticket=text)[0]
+                self.assertEqual(e["result"], "Human review required")
+                self.assertIsNone(e["draft"])
+        self.assertFalse(server.history()["entries"])
+
     def test_negation_anywhere(self):
         for msg in ["It is not at all broken, I love it", "I did not receive a damaged item",
                     "Broken? No, it works", "I wouldn’t call it cracked", "It isn't damaged",
-                    "Not only broken", "It was never shattered", "NO longer want it",
+                    "Not only broken", "It was never shattered", "It is not true that it won’t turn on",
                     "Wrong item without any damage", "The battery never drains in minutes",
                     "I cant tell if it is broken", "It is undamaged"]:
             with self.subTest(msg=msg):

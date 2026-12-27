@@ -45,7 +45,13 @@ def discover(role, directory, category):
     return dict(role=role, winner=winner, candidates=choices)
 
 
-# Conservative English cue detection across the entire message, in either order.
+# In these phrases the negative word describes the complaint itself.
+COMPLAINTS = re.compile(
+    r"\b(?:(?P<damage>(?:won'?t|will not|doesn'?t|does not) (?:turn on|work))"
+    r"|(?P<preference>(?:doesn'?t|does not) fit|no longer want (?:it|this|them)))\b"
+)
+
+# Any other negative cue, even in a separate clause, requires review.
 NEGATION = re.compile(
     r"\b(?:no|not|never|none|nobody|nothing|nowhere|neither|nor|cannot|without|"
     r"hardly|barely|scarcely|nope|nah|non|no[ -]one|unbroken|undamaged|"
@@ -54,18 +60,31 @@ NEGATION = re.compile(
 )
 
 
-def has_negation(text):
+def complaint_evidence(text):
     normalized = unicodedata.normalize("NFKC", text).casefold()
-    normalized = re.sub("[‘’ʼ`]", "'", normalized)
-    return bool(NEGATION.search(normalized))
+    normalized = " ".join(re.sub("[‘’ʼ`]", "'", normalized).split())
+    hits = {}
+
+    def capture(m):
+        hits[m.lastgroup] = m.group()
+        return " "
+
+    remaining = COMPLAINTS.sub(capture, normalized)
+    return hits, remaining
+
+
+def has_negation(text):
+    """Flag unresolved negation after accounting for known complaints."""
+    _, remaining = complaint_evidence(text)
+    return bool(NEGATION.search(remaining))
 
 
 def match(text):
-    if has_negation(text):
+    hits, remaining = complaint_evidence(text)
+    if NEGATION.search(remaining):
         return {"category": None, "evidence": {}}
-    hits = {}
     for category, pattern in CUES.items():
-        for m in re.finditer(r"\b(?:" + pattern + r")\b", text.lower()):
+        for m in re.finditer(r"\b(?:" + pattern + r")\b", remaining):
             hits[category] = m.group()
     return {"category": next(iter(hits)) if len(hits) == 1 else None, "evidence": hits}
 
