@@ -48,6 +48,7 @@ async function refresh(initial=false){
   for(const e of data.entries.reverse())row('history',e.name+' · '+e.old+' → '+e.score,e.reason+' · '+e.stamp+' UTC');
   if(initial){
     profiles=data.profiles;
+    for(const id of data.orders) $('order').add(new Option(id,id));
     $('limits').textContent=Object.entries(data.limits).map(([k,v])=>k+' '+v+' days').join(' · ');
     map(data.scores,'Iris');
     $('status').textContent='Ready';
@@ -55,7 +56,7 @@ async function refresh(initial=false){
   }
 }
 function controls(busy){
-  for(const id of [...modes,'message','days','ticket','offline','step'])$(id).disabled=busy;
+  for(const id of [...modes,'order','message','days','ticket','offline','step'])$(id).disabled=busy;
   $('stop').disabled=!busy;
   $('next').disabled=true;
   $('export').disabled=busy||!trail.length;
@@ -85,7 +86,7 @@ function run(mode){
   if(socket||!$('days').reportValidity()||!$('message').reportValidity())return;
   controls(true);
   trail=[];
-  request={mode,ticket:$('message').value,days:Number($('days').value),offline:mode==='run'?$('offline').value:'none'};
+  request={mode,order_id:$('order').value,ticket:$('message').value,days:Number($('days').value),offline:mode==='run'?$('offline').value:'none'};
   $('feed').replaceChildren();
   $('map').replaceChildren();
   $('inspect').textContent='Discovering agents…';

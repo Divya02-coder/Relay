@@ -6,11 +6,9 @@ Can agents choose a reliable partner when a signed answer can still be wrong? Re
 
 [One-page design and AI log](Design.html) · [Backend tests](test_lab.py)
 
-Use this branch’s Python app for the full demo. Opening index.html directly runs the original browser edition.
-
 ## Python edition · Windows PowerShell
 
-Download the upgrade branch ZIP, extract it and open PowerShell in the folder containing server.py. Python 3.11 or 3.12 is recommended. Install dependencies once with internet access. No API keys or GPU required.
+Download the main branch ZIP, extract it and open PowerShell in the folder containing server.py. Python 3.11 or 3.12 is recommended. Install dependencies once with internet access. No API keys or GPU required.
 
 ```powershell
 py -3.11 -m venv .venv
@@ -22,9 +20,9 @@ Open http://127.0.0.1:8000/ once startup completes. Use one server worker. Stop 
 
 ## A live experiment
 
-1. Check **Pause after each handoff**, then **Run team**. Iris identifies damage and nominates Pine. Click **Next** to see Pine compare two writers. Vale specializes in damage. Click **Next** again for a checked draft. Select any profile to see its owner, permission and assignment.
-2. Repeat with **Vale offline**. Sage takes over. The same work earns no new points, even for another writer. Change the example to a wrong item and restore all agents. Sage now wins on expertise.
-3. Try the battery example. A TF-IDF lookup suggests similar wording for human review. No approval or points are issued. A cracked wrong item has conflicting clues and is also deferred.
+1. Select fictional order ORD-1001. Check **Pause after each handoff**, then **Run team**. Iris identifies damage and nominates Pine. Click **Next** to see Pine compare two writers. Vale specializes in damage. Click **Next** again for a checked draft. Select any profile to see its owner, permission and assignment.
+2. Repeat with **Vale offline**. Sage takes over. The same work earns no new points, even for another writer. Select ORD-1002, change the example to a wrong item and restore all agents. Sage now wins on expertise.
+3. Try the battery example. A TF-IDF lookup suggests similar wording for human review. No approval or points are issued. A cracked wrong item has conflicting clues and is also deferred. Try “It is not at all broken, I love it”. The whole-message English negation filter runs before routing, hints and simulations. Even “does not fit” goes to a human.
 4. **Stop** prevents the next handoff. A completed step stays credited. Pauses expire after two minutes. **Save JSON** exports the fictional ticket, candidate lists, score changes and operator status. This is an activity log, not a signed receipt.
 
 ### Run the attacks
@@ -45,8 +43,13 @@ Try day 31 on Bad work to show that recovery also works for an ineligible reques
 - **workers.py** starts nine process-local identities. Each generates a temporary Ed25519 key. Workers nominate partners with permission, availability and trust of at least 40. Rank by expertise, then score, then alphabetical ID. A failed writer gets one replacement attempt.
 - **server.py** checks the claimed sender, signed request ID, role, nomination and decision. A single local WebSocket workflow runs at a time. **lab.js** renders actual worker choices and sends the next-step signal.
 - **retrieval.py** ranks 12 invented examples by cosine similarity on TF-IDF vectors. Hints require two shared terms, similarity of at least 0.45 and a margin of 0.12 over a competing category. These are demo thresholds. Lexical similarity is not a probability. The main classifier uses phrase rules and may misread negation.
-- **SQLite** persists the normal ledger. A unique task and role pair prevents repeated +5 awards. The task fingerprint covers case-folded, whitespace-normalized text, days and policy limits. Rewording a ticket can bypass this simple check. In a real integration use an authenticated case ID. Rejections cost 15. Scores stay within 0–100. The history panel shows the latest 30 regular changes.
-- Set RELAY_DB to a new file path before launch for a fresh ledger. Use a fresh file when evaluating after upgrading from v2 because old credits lack fingerprints. No raw messages are stored in SQLite. The local host and shared policy definitions are trusted. Test accounts do not establish real identities.
+- **SQLite** enforces one +5 credit per order ID and role, even after changing the wording, day, policy or assigned worker. A stopped run can resume and earn credit for unfinished roles. Rejections cost 15. The history panel shows the latest 30 changes.
+- The server accepts four fictional orders from ORD-1001 through ORD-1004. All regular and simulation requests require an order_id. In production the shop would need to authenticate ownership and supply the actual order details. This demo does neither.
+- Upgrading preserves the ledger and creates a separate order_credits table. Old credits have no order IDs and cannot be backfilled. For a repeatable demo start with a fresh file by setting `$env:RELAY_DB = "fresh-demo.sqlite"` in PowerShell before launch. Use a new filename for each clean run. No raw messages are stored in SQLite.
+
+### AI assistance and rejected approach
+
+ChatGPT / Codex assisted with the code, tests, design and demo. We rejected the earlier AI-generated credit key based on normalized wording, delivery day and policy. Adding an exclamation point created another reward. Stripping punctuation would still allow paraphrases. The replacement keys rewards to the server's order list and role. In a fresh database, 12 variants of “screen shattered” now leave Iris, Pine and Vale at 55 each. The earlier version reached 100.
 
 ### Live coding exercise
 
@@ -60,30 +63,3 @@ In workers.py change the preference limit from 14 to 21. Restart the server. Run
 ```
 
 The tests create a temporary database. Design.html contains the one-page design and AI disclosure.
-
-## Original browser edition · no installation
-
-The following instructions apply only to index.html. Stop the Python server first if using the same port.
-
-Extract the entire ZIP. Open index.html in a recent Chrome or Edge browser. Keep both JS files beside it. No package install, network, API key or account required. If local scripts are restricted, open PowerShell in the extracted folder and run
-```
-py -3.11 -m http.server 8000 --bind 127.0.0.1
-```
-Visit http://127.0.0.1:8000/ and press Ctrl+C in PowerShell when finished.
-
-## Judge walkthrough
-
-1. Click Run team with the default fictional ticket. Expect damage, 30 days, within window, three scores of 55. The newest event is first. Save run JSON before starting another run.
-2. Click Impersonation. Ash signs under Vale’s name. Check that Vale stays at 50 and Ash drops to 35.
-3. Click Fake reviews. Three signed five-star reviews cannot change Ash’s score. Inspect the directory and scroll the trail to see all three attempts.
-4. Click Bad work. Pine discovers two writers. Ash wins the initial tie, flips the answer, fails validation and drops below 40. Pine chooses Vale for a retry. Try day 31 to reverse the correct decision. Unsupported messages switch to the headphones fixture for this attack only.
-5. Click Run team and then Stop before completion. Previously accepted actions remain. Choose the sky question and run normally to test abstention.
-
-Every attack is an isolated scenario with fresh scores. Normal runs reuse the current scores of the three regular agents. Reload clears everything. JSON is a readable activity log, not cryptographic evidence.
-
-## Code tour and live changes
-
-- network.js defines profiles, enrolment, discovery, scoring and signed submissions. The local host knows which test key actually signed. Keys exist only in memory.
-- desk.js holds examples, classifier, agents, workflow and controls. Try changing preference from 14 to 21 in policies, saving, refreshing and running the jacket ticket on day 18. It should switch from outside to within. Update corresponding test expectations.
-- index.html contains the interface and fictional requests. Design.html covers the Python edition and AI log. Print at A4 with browser headers disabled.
-- Optional developer tests require Python, Playwright and Chromium. Run python -m pip install playwright, python -m playwright install chromium, then python checks.py. The tests shorten the simulated work delay except for Stop.

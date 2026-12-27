@@ -11,8 +11,9 @@
 <aside>
 <section>
 <h2>Test ticket</h2>
+<label for="order">Fictional order ID</label><select id="order" required></select>
 <label for="ticket">Example</label>
-<select id="ticket"><option>My headphones arrived broken.</option><option>I changed my mind about the jacket.</option><option>I received the wrong item.</option><option>The wrong item arrived cracked.</option><option>My battery drains within minutes.</option></select>
+<select id="ticket"><option>My headphones arrived broken.</option><option>I changed my mind about the jacket.</option><option>I received the wrong item.</option><option>The wrong item arrived cracked.</option><option>My battery drains within minutes.</option><option>It is not at all broken, I love it.</option></select>
 <label for="message">Customer message</label>
 <textarea id="message" rows="2" maxlength="250" required></textarea>
 <div class="pair"><label>Days since delivery<input id="days" type="number" min="0" max="365" value="18" required></label>
@@ -33,7 +34,7 @@
 <div class="row"><h2>Agent directory</h2><small>Trust / 100</small></div>
 <div id="map"></div>
 <p id="inspect"></p>
-<details><summary>How partners are chosen</summary>Match permission, availability and at least 40 trust. Prefer category expertise, then higher trust, then alphabetical ID. Verified work earns 5 once per task and role. Rejections cost 15.</details>
+<details><summary>How partners are chosen</summary>Match permission, availability and at least 40 trust. Prefer category expertise, then higher trust, then alphabetical ID. Verified work earns 5 once per order and role. Rejections cost 15.</details>
 </section>
 <section><div class="row"><h2>Decision trail</h2><button id="export" disabled>Save JSON ↓</button></div>
 <div id="feed" aria-live="polite">Signed handoffs will appear here.</div></section>

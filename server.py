@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import json
 import multiprocessing
 import os
@@ -14,13 +13,15 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import workers
 
 ROOT = Path(__file__).parent
 DB = os.environ.get("RELAY_DB", str(ROOT / "relay.sqlite"))
 POOLS, KEYS = {}, {}
+# Stand-in for the shop’s order catalogue. Clients cannot mint new orders.
+ORDERS = ("ORD-1001", "ORD-1002", "ORD-1003", "ORD-1004")
 
 
 @asynccontextmanager
@@ -30,8 +31,8 @@ async def lifespan(app):
         db.execute("""CREATE TABLE IF NOT EXISTS ledger
             (seq INTEGER PRIMARY KEY, run TEXT, name TEXT, old INTEGER,
              score INTEGER, reason TEXT, stamp TEXT DEFAULT CURRENT_TIMESTAMP)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS credits
-            (task TEXT, role TEXT, PRIMARY KEY(task, role))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS order_credits
+            (order_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY(order_id, role))""")
     try:
         for name in workers.ROLES:
             pool = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"),
@@ -74,14 +75,23 @@ def history():
         for row in db.execute("SELECT name,score FROM ledger WHERE seq IN (SELECT MAX(seq) FROM ledger GROUP BY name)"):
             scores[row["name"]] = row["score"]
         rows = db.execute("SELECT * FROM ledger ORDER BY seq DESC LIMIT 30")
-        return dict(profiles=workers.PROFILES, limits=workers.LIMITS, scores=scores, entries=[dict(r) for r in rows])
+        return dict(orders=ORDERS, profiles=workers.PROFILES, limits=workers.LIMITS, scores=scores, entries=[dict(r) for r in rows])
 
 
 class Ticket(BaseModel):
+    order_id: str
     mode: Literal["run", "imp", "bad", "fake", "policy"]
     ticket: str = Field(min_length=1, max_length=250)
     offline: Literal["none", "Vale", "Sage"] = "none"
     days: int = Field(ge=0, le=365, strict=True)
+
+
+    @field_validator("order_id")
+    @classmethod
+    def known_order(cls, value):
+        if value not in ORDERS:
+            raise ValueError("Unknown order")
+        return value
 
 
 async def signed(sender, claim, data):
@@ -95,17 +105,17 @@ async def signed(sender, claim, data):
     return output
 
 
-def apply_credit(task, run, name, old, delta):
-    """A retry or a second writer cannot collect the same task/role credit twice."""
+def apply_credit(order_id, run, name, old, delta):
+    """A retry or a second writer cannot collect the same order/role credit twice."""
     role = workers.ROLES[name]
     with closing(sqlite3.connect(DB)) as db, db:
         if delta > 0:
-            added = db.execute("INSERT OR IGNORE INTO credits VALUES(?,?)", (task, role))
+            added = db.execute("INSERT OR IGNORE INTO order_credits VALUES(?,?)", (order_id, role))
             if not added.rowcount:
                 return old, True
         score = min(100, max(0, old + delta))
         db.execute("INSERT INTO ledger(run,name,old,score,reason) VALUES(?,?,?,?,?)",
-                   (run, name, old, score, role + (" verified" if delta > 0 else " rejected")))
+                   (run, name, old, score, f"{order_id} · {role}" + (" verified" if delta > 0 else " rejected")))
         return score, False
 
 
@@ -121,9 +131,6 @@ async def workflow(t):
     extra = {"imp": ["Ash"], "fake": ["Ash", "Echo1", "Echo2", "Echo3"],
              "bad": ["Ash"], "policy": ["Moss"]}
     scores = history()["scores"] if normal else dict.fromkeys([*workers.OWNERS, *extra[t.mode]], 50)
-    normalized = " ".join(t.ticket.casefold().split())
-    task = hashlib.sha256(json.dumps([normalized, t.days, workers.LIMITS], sort_keys=True).encode()).hexdigest()
-
     def directory():
         return {n: dict(score=s, online=not normal or n != t.offline) for n, s in scores.items()}
 
@@ -131,15 +138,20 @@ async def workflow(t):
         old = scores[name]
         duplicate = False
         if normal and delta:
-            score, duplicate = apply_credit(task, run, name, old, delta)
+            score, duplicate = apply_credit(t.order_id, run, name, old, delta)
         else:
             score = min(100, max(0, old + delta))
         scores[name] = score
         if duplicate:
-            reason += " Already credited for this task."
-        return dict(run=run, name=name, reason=reason, old=old, score=score,
+            reason += f" Already credited for {t.order_id}."
+        return dict(run=run, order_id=t.order_id, name=name, reason=reason, old=old, score=score,
                     scores=scores.copy(), result=result, rejected=delta < 0,
                     route=route, duplicate=duplicate, draft=draft)
+
+    if workers.has_negation(t.ticket):
+        yield event("Iris", "Negation detected. No automatic decision or credit.",
+                    result="Human review required")
+        return
 
     if t.mode == "imp":
         try:

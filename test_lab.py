@@ -26,11 +26,11 @@ class Lab(unittest.TestCase):
         import sqlite3
         with closing(sqlite3.connect(server.DB)) as db, db:
             db.execute("DELETE FROM ledger")
-            db.execute("DELETE FROM credits")
+            db.execute("DELETE FROM order_credits")
 
-    def simulate(self, mode="run", ticket="Screen shattered", days=18, stop=False, offline="none"):
+    def simulate(self, mode="run", ticket="Screen shattered", days=18, stop=False, offline="none", order_id="ORD-1001"):
         with self.client.websocket_connect("/live", headers={"origin":"http://testserver"}) as ws:
-            ws.send_json(dict(mode=mode, ticket=ticket, days=days, offline=offline))
+            ws.send_json(dict(order_id=order_id, mode=mode, ticket=ticket, days=days, offline=offline))
             events = []
             while True:
                 e = ws.receive_json()
@@ -98,6 +98,38 @@ class Lab(unittest.TestCase):
         for mode in ("imp","bad","policy","fake"):
             self.simulate(mode)
         self.assertEqual(server.history(), before)
+
+    def test_negation_anywhere(self):
+        for msg in ["It is not at all broken, I love it", "I did not receive a damaged item",
+                    "Broken? No, it works", "I wouldn’t call it cracked", "It isn't damaged",
+                    "Not only broken", "It was never shattered", "NO longer want it",
+                    "Wrong item without any damage", "The battery never drains in minutes",
+                    "I cant tell if it is broken", "It is undamaged"]:
+            with self.subTest(msg=msg):
+                e = self.simulate(ticket=msg)[0]
+                self.assertEqual(e["result"], "Human review required")
+                self.assertIn("Negation", e["reason"])
+                self.assertIsNone(e["draft"])
+                self.assertIsNone(workers.match(msg)["category"])
+        for mode in ("bad", "policy", "fake", "imp"):
+            self.assertIn("Human", self.simulate(mode, "not broken")[0]["result"])
+        self.assertEqual(self.simulate(ticket="Notebook arrived broken")[-1]["scores"]["Iris"], 55)
+
+    def test_order_credit(self):
+        for n in range(12):
+            e = self.simulate(ticket="screen shattered" + "!" * n)[-1]
+            self.assertEqual(e["duplicate"], n != 0)
+        self.simulate(ticket="Changed my mind", days=31)
+        self.simulate(ticket="Wrong item", days=5)
+        self.assertEqual(server.history()["scores"], dict(Iris=55,Pine=55,Vale=55,Sage=50))
+        self.assertEqual(len(server.history()["entries"]), 3)
+        self.simulate(order_id="ORD-1002")
+        self.assertEqual(server.history()["scores"], dict(Iris=60,Pine=60,Vale=60,Sage=50))
+
+    def test_order_validation(self):
+        for value in ("", "ORD-1001!", "ORD-9999", None):
+            self.assertIn("error", self.simulate(order_id=value)[0])
+        self.assertFalse(server.history()["entries"])
 
     def test_replay(self):
         self.simulate()

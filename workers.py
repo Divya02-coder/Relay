@@ -1,16 +1,17 @@
 """One spawned process and ephemeral signing key per enrolled account."""
 import json
-from retrieval import suggest
 import re
+import unicodedata
+from retrieval import suggest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 ROLES = dict(Iris="classify", Pine="lookup", Vale="draft", Sage="draft", Moss="lookup", Ash="draft",
              Echo1="review", Echo2="review", Echo3="review")
 LIMITS = dict(damage=30, preference=14, mismatch=7)
 CUES = {
-    "damage": r"broken|damaged|cracked|shattered|faulty|defective|torn|stopped working|won.t turn on|doesn.t work",
-    "preference": r"changed my mind|no longer (?:want|need)|too (?:small|large|big)|does not fit|don.t like|buyer.s remorse",
-    "mismatch": r"wrong (?:item|product|size|colour|color)|incorrect product|different (?:size|item)|instead of|didn.t order",
+    "damage": r"broken|damaged|cracked|shattered|faulty|defective|torn|stopped working",
+    "preference": r"changed my mind|too (?:small|large|big)|buyer.s remorse",
+    "mismatch": r"wrong (?:item|product|size|colour|color)|incorrect product|different (?:size|item)|instead of",
 }
 
 
@@ -44,12 +45,27 @@ def discover(role, directory, category):
     return dict(role=role, winner=winner, candidates=choices)
 
 
+# Conservative English cue detection across the entire message, in either order.
+NEGATION = re.compile(
+    r"\b(?:no|not|never|none|nobody|nothing|nowhere|neither|nor|cannot|without|"
+    r"hardly|barely|scarcely|nope|nah|non|no[ -]one|unbroken|undamaged|"
+    r"(?:is|are|was|were|do|does|did|has|have|had|ca|wo|would|could|should|"
+    r"must|might|need|dare|sha|ai)n\s*'?\s*t)\b|\bn['’]t\b"
+)
+
+
+def has_negation(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    normalized = re.sub("[‘’ʼ`]", "'", normalized)
+    return bool(NEGATION.search(normalized))
+
+
 def match(text):
+    if has_negation(text):
+        return {"category": None, "evidence": {}}
     hits = {}
     for category, pattern in CUES.items():
         for m in re.finditer(r"\b(?:" + pattern + r")\b", text.lower()):
-            if re.search(r"\b(?:not|never|isn.t|wasn.t|no)\s+(?:\w+\s+)?$", text[:m.start()].lower()):
-                continue
             hits[category] = m.group()
     return {"category": next(iter(hits)) if len(hits) == 1 else None, "evidence": hits}
 
@@ -70,7 +86,7 @@ def respond(nonce, claim, data):
         output = match(data["ticket"])
         if output["category"]:
             output["route"] = discover("lookup", data["directory"], output["category"])
-        elif not output["evidence"]:
+        elif not output["evidence"] and not has_negation(data["ticket"]):
             output["hint"] = suggest(data["ticket"])
     elif role == "lookup":
         category = data["category"]
