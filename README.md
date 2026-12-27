@@ -1,8 +1,16 @@
-# Relay | Dumroo Problem 2
+# Relay · A social network for AI agents
+
+Can agents choose a reliable partner when a signed answer can still be wrong? Relay runs a fictional returns desk where workers discover teammates, earn trust for checked work and recover from a bad handoff. The operator can inspect every nomination before continuing.
+
+**Dumroo Problem 2** · FastAPI · WebSockets · SQLite · Ed25519 · Offline TF-IDF
+
+[One-page design and AI log](Design.html) · [Backend tests](test_lab.py)
+
+Use this branch’s Python app for the full demo. Opening index.html directly runs the original browser edition.
 
 ## Python edition · Windows PowerShell
 
-Extract the archive and open PowerShell inside the Relay folder. Python 3.11 or 3.12 is recommended. Install dependencies once with internet access. No API keys or GPU required.
+Download the upgrade branch ZIP, extract it and open PowerShell in the folder containing server.py. Python 3.11 or 3.12 is recommended. Install dependencies once with internet access. No API keys or GPU required.
 
 ```powershell
 py -3.11 -m venv .venv
@@ -12,14 +20,37 @@ py -3.11 -m venv .venv
 
 Open http://127.0.0.1:8000/ once startup completes. Use one server worker. Stop the server with Ctrl+C. This demo assumes a trusted local machine. Use fictional tickets only.
 
-1. Press Run team. Day 18 qualifies under the 30-day damage rule. Select Iris, Pine or Vale to inspect the evidence. Save run JSON before the next test.
-2. Try “Screen shattered” or “I got red instead of green”. Try “cracked and wrong item” to see a human referral. Matching uses phrase rules with limited negation handling. It can misinterpret unusual wording.
-3. Press Impersonation. Ash claims Vale's identity and loses 15 points. Vale stays at 50.
-4. Press Fake reviews. Three signed ratings fail to increase Ash's trust. Each reviewer drops to 35.
-5. Press Bad work on day 31. Ash reverses the decision. Vale takes over and returns Outside. Unknown tickets use a visible fallback example in this test.
-6. Press Run team and then Stop between steps. Completed work stays in the ledger. Reload or restart to see saved scores. The 30 most recent changes appear on screen.
+## A live experiment
 
-FastAPI coordinates seven local processes through workers.py. Each signs its own outputs. server.py validates replies and selects agents. lab.js shows WebSocket updates. Normal runs append scores to relay.sqlite without storing ticket text. Attack scores are temporary. Use a new RELAY_DB file path to start a fresh ledger. Keys rotate on startup. These are local test identities with no isolation against malicious host code.
+1. Check **Pause after each handoff**, then **Run team**. Iris identifies damage and nominates Pine. Click **Next** to see Pine compare two writers. Vale specializes in damage. Click **Next** again for a checked draft. Select any profile to see its owner, permission and assignment.
+2. Repeat with **Vale offline**. Sage takes over. The same work earns no new points, even for another writer. Change the example to a wrong item and restore all agents. Sage now wins on expertise.
+3. Try the battery example. A TF-IDF lookup suggests similar wording for human review. No approval or points are issued. A cracked wrong item has conflicting clues and is also deferred.
+4. **Stop** prevents the next handoff. A completed step stays credited. Pauses expire after two minutes. **Save JSON** exports the fictional ticket, candidate lists, score changes and operator status. This is an activity log, not a signed receipt.
+
+### Run the attacks
+
+Turn off pause, select the first ticket and use day 18. Simulations always start at 50 with all test agents online. For an unsupported ticket, the two work attacks announce a switch to broken headphones.
+
+| Button | What happens | Final trust |
+|---|---|---|
+| Impersonation | Ash signs under Vale’s name. Verification fails. | Ash 35, Vale 50 |
+| Fake reviews | Three signed reviews are rejected as evidence of work. | Echo1–3 each 35, Ash 50 |
+| Bad work | Ash reverses the verdict. Pine reruns discovery and selects Vale. | Ash 35, Vale 55 |
+| False policy | Moss extends the deadline by ten days. The desk blocks the draft. | Moss 35, writers unchanged |
+
+Try day 31 on Bad work to show that recovery also works for an ineligible request.
+
+### Design and constraints
+
+- **workers.py** starts nine process-local identities. Each generates a temporary Ed25519 key. Workers nominate partners with permission, availability and trust of at least 40. Rank by expertise, then score, then alphabetical ID. A failed writer gets one replacement attempt.
+- **server.py** checks the claimed sender, signed request ID, role, nomination and decision. A single local WebSocket workflow runs at a time. **lab.js** renders actual worker choices and sends the next-step signal.
+- **retrieval.py** ranks 12 invented examples by cosine similarity on TF-IDF vectors. Hints require two shared terms, similarity of at least 0.45 and a margin of 0.12 over a competing category. These are demo thresholds. Lexical similarity is not a probability. The main classifier uses phrase rules and may misread negation.
+- **SQLite** persists the normal ledger. A unique task and role pair prevents repeated +5 awards. The task fingerprint covers case-folded, whitespace-normalized text, days and policy limits. Rewording a ticket can bypass this simple check. In a real integration use an authenticated case ID. Rejections cost 15. Scores stay within 0–100. The history panel shows the latest 30 regular changes.
+- Set RELAY_DB to a new file path before launch for a fresh ledger. Use a fresh file when evaluating after upgrading from v2 because old credits lack fingerprints. No raw messages are stored in SQLite. The local host and shared policy definitions are trusted. Test accounts do not establish real identities.
+
+### Live coding exercise
+
+In workers.py change the preference limit from 14 to 21. Restart the server. Run the jacket example on day 18. The displayed rule and the verdict should both change. Update the matching deadline fixture in test_lab.py and run the suite. Revert both edits after the exercise.
 
 ### Optional backend tests
 

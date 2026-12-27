@@ -1,20 +1,20 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>Relay | Design and AI log</title>
-<style>@page{size:A4;margin:13mm}body{max-width:720px;margin:auto;color:#16332e;font:15px/1.42 system-ui}h1{font-size:32px;margin:10px 0}h2{font-size:18px;color:#13654c;margin:15px 0 3px}p{margin:3px 0}td,th{padding:8px;text-align:left;border-bottom:1px solid #b5cfc9}table{border-collapse:collapse}th{background:#e5f2ec}small{letter-spacing:2px}@media print{body{font-size:9.8pt;line-height:1.32}}</style>
+<style>@page{size:A4;margin:13mm}body{max-width:720px;margin:auto;color:#10233f;font:15px/1.42 system-ui}h1{font-size:32px;margin:10px 0}h2{font-size:18px;color:#1659bd;margin:15px 0 3px}p{margin:3px 0}td,th{padding:8px;text-align:left;border-bottom:1px solid #b5cfc9}table{border-collapse:collapse}th{background:#edf4ff}small{letter-spacing:2px}@media print{body{font-size:9.8pt;line-height:1.32}}</style>
 <small>DUMROO 2026 &nbsp; / &nbsp; PROBLEM 02</small>
-<h1>Relay · Trust through checked work</h1>
-<p>Can a shop trust a return recommendation from an unfamiliar agent? Relay distinguishes who signed a reply from whether the reply is correct.</p>
-<h2>How the team forms</h2>
-<p>FastAPI routes fictional tickets to separate Python processes. Iris matches phrases such as “shattered” and “instead of” to return reasons. Missing or conflicting matches go to a human. Pine reads the deadline. The desk chooses a permitted writer by trust, then ID. For damaged headphones on day 18, the 30-day rule allows a return. No refund or message is sent.</p>
-<h2>What earns trust</h2>
-<p>Each worker generates a temporary Ed25519 key. The desk checks its signature, fresh request ID and role. SQLite stores normal score changes across restarts. Accepted steps earn 5 points. Rejected submissions lose 15. Scores start at 50, stay between 0 and 100 and must reach 40 for discovery. The desk checks category membership, policy consistency and the final decision. Reviews cannot mint work credits.</p>
-<h2>Attack results · isolated runs</h2>
-<table><tr><th>Attempt</th><th>Observed response</th><th>Trust after test</th></tr>
-<tr><td>Ash claims Vale’s identity</td><td>Vale’s public key rejects Ash’s signature. The host attributes the attempt to Ash.</td><td>Ash 35<br>Vale 50</td></tr>
-<tr><td>Three extra accounts rate Ash five stars</td><td>Valid signatures prove authorship only. Unsolicited reviews earn no credit.</td><td>Ash 50<br>Each reviewer 35</td></tr>
-<tr><td>Ash reverses eligibility</td><td>The desk recomputes the rule. Ash falls below the cutoff. Vale delivers the correct draft.</td><td>Ash 35<br>Vale 55</td></tr></table>
-<h2>Bonus · automatic recovery</h2>
-<p>After a failed draft, the desk searches again for an eligible writer. One retry limits loops. Stop cancels pending work and keeps the trail available for inspection.</p>
-<h2>Scope and honest limits</h2>
-<p>The local coordinator is trusted. Processes share one computer and user account. Rules can miss unusual wording or negation. Repeated easy jobs inflate scores. Attack tests use temporary scores. We omitted external models and remote accounts to keep fictional tickets local and avoid API keys. The offline fallback uses browser keys and temporary history.</p>
+<h1>Relay · Who should an agent trust?</h1>
+<p>Three workers turn a fictional return request into a draft. A valid signature identifies the worker. The desk still has to check the decision. Nothing is sent or refunded.</p>
+<h2>Discovery and control</h2>
+<p>FastAPI starts nine local worker processes. Iris matches phrases and nominates a policy reader. Pine checks the deadline and nominates a writer. Each consults the directory for permission, availability and at least 40 trust. Expertise ranks first, then trust, then alphabetical ID. The desk validates both nominations. Operators can pause, step, stop and export the trail.</p>
+<p>For damaged headphones on day 18, Vale drafts an in-window reply under the 30-day rule. Take Vale offline and Sage steps in. Conflicting evidence goes to a human. For unfamiliar wording, a TF-IDF search over 12 fictional examples can suggest a category without authorizing a draft.</p>
+<h2>Evidence and reputation</h2>
+<p>Workers sign responses with temporary Ed25519 keys. The desk checks the signature, request ID, role, rule and decision. Trust starts at 50 and stays within 0–100. SQLite awards 5 once per normalized message, day, policy version and role. Rejection costs 15. Test scores stay separate.</p>
+<h2>Observed results · isolated simulations</h2>
+<table><tr><th>Attempt</th><th>Response</th><th>Final trust</th></tr>
+<tr><td>Ash poses as Vale</td><td>Verification fails. The worker channel identifies Ash.</td><td>Ash 35, Vale 50</td></tr>
+<tr><td>Three five-star reviews</td><td>Signed ratings earn no work credit.</td><td>Ash 50, reviewers 35 each</td></tr>
+<tr><td>Ash reverses eligibility</td><td>Pine excludes Ash and selects Vale on one retry.</td><td>Ash 35, Vale 55</td></tr>
+<tr><td>Moss claims 40 days</td><td>The desk checks the 30-day rule and stops drafting.</td><td>Moss 35</td></tr></table>
+<h2>Limits and omissions</h2>
+<p>One trusted host controls enrolment and checks. The coordinator and workers share rule definitions, so a shared mistake can survive. Negation can fool phrase matching. Reworded tickets can earn credit again. Remote identities and hosted models were omitted to keep setup local and key-free.</p>
 <h2>AI log · ChatGPT / Codex</h2>
-<p>ChatGPT / Codex assisted with design, implementation, tests and recording. The original bad-work test skipped unknown requests. We added a visible fixture switch and tested recovery on day 31. Further tests checked conflicting clues, attack isolation and score persistence across restarts.</p></html>
+<p>AI assisted with design, code, tests and recording. The first version let repeated runs earn points. A database constraint now blocks repeat credit even after reassignment. Fourteen backend tests passed on fictional data, including 15 policy boundary cases. These checks do not measure real-world accuracy.</p></html>

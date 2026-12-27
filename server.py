@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import multiprocessing
 import os
@@ -29,6 +30,8 @@ async def lifespan(app):
         db.execute("""CREATE TABLE IF NOT EXISTS ledger
             (seq INTEGER PRIMARY KEY, run TEXT, name TEXT, old INTEGER,
              score INTEGER, reason TEXT, stamp TEXT DEFAULT CURRENT_TIMESTAMP)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS credits
+            (task TEXT, role TEXT, PRIMARY KEY(task, role))""")
     try:
         for name in workers.ROLES:
             pool = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"),
@@ -58,27 +61,33 @@ def script():
     return FileResponse(ROOT / "lab.js", media_type="text/javascript")
 
 
+@app.get("/lab.css")
+def styles():
+    return FileResponse(ROOT / "lab.css")
+
+
 @app.get("/history")
 def history():
     with closing(sqlite3.connect(DB)) as db:
         db.row_factory = sqlite3.Row
-        scores = dict.fromkeys(list(workers.ROLES)[:3], 50)
+        scores = dict.fromkeys(workers.OWNERS, 50)
         for row in db.execute("SELECT name,score FROM ledger WHERE seq IN (SELECT MAX(seq) FROM ledger GROUP BY name)"):
             scores[row["name"]] = row["score"]
         rows = db.execute("SELECT * FROM ledger ORDER BY seq DESC LIMIT 30")
-        return dict(scores=scores, entries=[dict(r) for r in rows])
+        return dict(profiles=workers.PROFILES, limits=workers.LIMITS, scores=scores, entries=[dict(r) for r in rows])
 
 
 class Ticket(BaseModel):
-    mode: Literal["run", "imp", "bad", "fake"]
+    mode: Literal["run", "imp", "bad", "fake", "policy"]
     ticket: str = Field(min_length=1, max_length=250)
+    offline: Literal["none", "Vale", "Sage"] = "none"
     days: int = Field(ge=0, le=365, strict=True)
 
 
 async def signed(sender, claim, data):
     nonce = uuid.uuid4().hex
-    packet, signature = await asyncio.wrap_future(
-        POOLS[sender].submit(workers.respond, nonce, claim, data))
+    packet, signature = await asyncio.wait_for(asyncio.wrap_future(
+        POOLS[sender].submit(workers.respond, nonce, claim, data)), 5)
     KEYS[claim].verify(signature, packet)
     token, who, role, output = json.loads(packet)
     if (token, who, role) != (nonce, sender, workers.ROLES[sender]) or sender != claim:
@@ -86,24 +95,51 @@ async def signed(sender, claim, data):
     return output
 
 
+def apply_credit(task, run, name, old, delta):
+    """A retry or a second writer cannot collect the same task/role credit twice."""
+    role = workers.ROLES[name]
+    with closing(sqlite3.connect(DB)) as db, db:
+        if delta > 0:
+            added = db.execute("INSERT OR IGNORE INTO credits VALUES(?,?)", (task, role))
+            if not added.rowcount:
+                return old, True
+        score = min(100, max(0, old + delta))
+        db.execute("INSERT INTO ledger(run,name,old,score,reason) VALUES(?,?,?,?,?)",
+                   (run, name, old, score, role + (" verified" if delta > 0 else " rejected")))
+        return score, False
+
+
+def validate_route(route, role, directory, category):
+    if route != workers.discover(role, directory, category):
+        raise ValueError("Inconsistent partner selection")
+    return route["winner"]
+
+
 async def workflow(t):
     run = uuid.uuid4().hex
     normal = t.mode == "run"
-    scores = history()["scores"] if normal else dict.fromkeys(list(workers.ROLES)[:7 if t.mode == "fake" else 4], 50)
+    extra = {"imp": ["Ash"], "fake": ["Ash", "Echo1", "Echo2", "Echo3"],
+             "bad": ["Ash"], "policy": ["Moss"]}
+    scores = history()["scores"] if normal else dict.fromkeys([*workers.OWNERS, *extra[t.mode]], 50)
+    normalized = " ".join(t.ticket.casefold().split())
+    task = hashlib.sha256(json.dumps([normalized, t.days, workers.LIMITS], sort_keys=True).encode()).hexdigest()
 
-    def choose(role):
-        candidates = [n for n in scores if workers.ROLES[n] == role and scores[n] >= 40]
-        return min(candidates, key=lambda n: (-scores[n], n))
+    def directory():
+        return {n: dict(score=s, online=not normal or n != t.offline) for n, s in scores.items()}
 
-    def event(name, reason, delta=0, result=None):
+    def event(name, reason, delta=0, result=None, route=None, draft=None):
         old = scores[name]
-        score = scores[name] = min(100, max(0, old + delta))
+        duplicate = False
         if normal and delta:
-            with closing(sqlite3.connect(DB)) as db, db:
-                db.execute("INSERT INTO ledger(run,name,old,score,reason) VALUES(?,?,?,?,?)",
-                           (run, name, old, score, workers.ROLES[name] + " verified"))
+            score, duplicate = apply_credit(task, run, name, old, delta)
+        else:
+            score = min(100, max(0, old + delta))
+        scores[name] = score
+        if duplicate:
+            reason += " Already credited for this task."
         return dict(run=run, name=name, reason=reason, old=old, score=score,
-                    scores=scores.copy(), result=result, rejected=delta < 0)
+                    scores=scores.copy(), result=result, rejected=delta < 0,
+                    route=route, duplicate=duplicate, draft=draft)
 
     if t.mode == "imp":
         try:
@@ -120,33 +156,62 @@ async def workflow(t):
             yield event(name, f"Signed {review['stars']}-star review for Ash ignored. No verified work.", -15,
                         "Fake reviews ignored · Ash stays at 50" if i == 3 else None)
         return
-    iris = choose("classify")
-    triage = await signed(iris, iris, t.model_dump())
+    iris = workers.discover("classify", directory(), None)["winner"]
+    if not iris:
+        yield event("Iris", "No eligible classifier.", result="Human review required")
+        return
+    text = t.ticket
+    triage = await signed(iris, iris, dict(ticket=text, directory=directory()))
+    if not triage["category"] and not normal:
+        yield event(iris, "Switching to the broken headphones test fixture.")
+        text = "Broken headphones"
+        triage = await signed(iris, iris, dict(ticket=text, directory=directory()))
     category = triage["category"]
-    if not category and not normal:
-        yield event(iris, "No single category. Switching to broken headphones for the bad-work test.")
-        triage = await signed(iris, iris, {"ticket": "Broken headphones"})
-        category = triage["category"]
-    if category not in workers.LIMITS:
-        yield event(iris, "Conflicting clues or no supported phrase. Scores unchanged.", 0, "Human review required")
+    if category not in workers.LIMITS or category != workers.match(text)["category"]:
+        hint = triage.get("hint")
+        reason = "Conflicting or missing evidence. No decision sent."
+        if hint:
+            reason = (f"Possible {hint['category']}. Nearest example “{hint['example']}” "
+                      f"has cosine similarity {hint['similarity']:.2f}. No credit or decision.")
+        yield event(iris, reason, result="Human review required")
         return
-    yield event(iris, f"Matched “{triage['evidence'][category]}” to {category}.", 5)
-    pine = choose("lookup")
-    limit = await signed(pine, pine, {"category": category})
+    route = triage["route"]
+    pine = validate_route(route, "lookup", directory(), category)
+    yield event(iris, f"Matched “{triage['evidence'][category]}” to {category}.", 5, route=route)
+    if not pine:
+        yield event(iris, "No eligible policy reader.", result="Human review required")
+        return
+    policy = await signed(pine, pine, dict(category=category, directory=directory()))
+    limit = policy["limit"]
     if limit != workers.LIMITS[category]:
-        yield event(pine, "Incorrect policy.", -15, "Human review required")
+        yield event(pine, f"Claimed {limit} days. Published rule is {workers.LIMITS[category]}. Draft blocked.",
+                    -15, "Human review required")
         return
-    yield event(pine, f"{category.capitalize()} allows {limit} days, including day {limit}.", 5)
+    route = policy["route"]
+    writer = validate_route(route, "draft", directory(), category)
+    yield event(pine, f"{category.capitalize()} allows {limit} days, inclusive.", 5, route=route)
     for attempt in range(2):
-        name = choose("draft")
-        eligible = await signed(name, name, dict(days=t.days, limit=limit))
+        if not writer:
+            break
+        eligible = await signed(writer, writer, dict(days=t.days, limit=limit))
         if eligible != (t.days <= workers.LIMITS[category]):
-            yield event(name, "Won the tie by ID. Signed decision contradicted policy. Below 40, excluded from retry.", -15)
+            yield event(writer, "Signed decision contradicts policy. Draft quarantined.", -15)
+            if attempt:
+                break
+            retry = await signed(pine, pine, dict(category=category, directory=directory()))
+            if retry["limit"] != limit:
+                break
+            route = retry["route"]
+            writer = validate_route(route, "draft", directory(), category)
+            yield event(pine, "Rechecked the directory. No extra credit for a retry.", route=route)
             continue
         verdict = "Within" if eligible else "Outside"
-        yield event(name, f"Day {t.days} of {limit}. Decision checked independently.", 5,
-                    ("Recovered · " if attempt else "") + verdict + " return window")
+        line = "is within" if eligible else "falls outside"
+        draft = f"Your request on day {t.days} {line} our {limit}-day return window for {category}."
+        yield event(writer, f"Day {t.days} of {limit}. Decision checked independently.", 5,
+                    ("Recovered · " if attempt else "") + verdict + " return window", draft=draft)
         return
+    yield event(pine, "No reliable writer available. No draft released.", result="Human review required")
 
 
 @app.websocket("/live")
@@ -164,10 +229,12 @@ async def live(ws: WebSocket):
         async with app.state.lock:
             async for step in workflow(ticket):
                 await ws.send_json(step)
-                if step["result"] or await asyncio.wait_for(ws.receive_text(), 15) != "next":
+                if step["result"] or await asyncio.wait_for(ws.receive_text(), 120) != "next":
                     break
     except WebSocketDisconnect:
         return
+    except InvalidSignature:
+        await ws.send_json({"error": "Signature rejected. No draft released."})
     except (ValidationError, ValueError, asyncio.TimeoutError):
         await ws.send_json({"error": "Invalid request or session expired."})
     await ws.close()
