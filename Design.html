@@ -4,17 +4,17 @@
 <h1>Relay · Trust through checked work</h1>
 <p>Can a shop trust a return recommendation from an unfamiliar agent? Relay distinguishes who signed a reply from whether the reply is correct.</p>
 <h2>How the team forms</h2>
-<p>The desk discovers Iris, who compares ticket words with labelled examples using cosine similarity. Weak or ambiguous matches go to a human. Iris finds Pine for policy lookup. Pine selects a writer by permission, then trust, then ID. Vale compares the delivery age with the inclusive deadline. For damaged headphones on day 18, the 30-day rule allows a return. No refund or message is sent.</p>
+<p>FastAPI routes fictional tickets to separate Python processes. Iris matches phrases such as “shattered” and “instead of” to return reasons. Missing or conflicting matches go to a human. Pine reads the deadline. The desk chooses a permitted writer by trust, then ID. For damaged headphones on day 18, the 30-day rule allows a return. No refund or message is sent.</p>
 <h2>What earns trust</h2>
-<p>The local host enrols each fictional account with a temporary ECDSA P-256 key pair. It checks the claimed signature and role. Accepted steps earn 5 points. Rejected submissions lose 15. Scores start at 50, stay between 0 and 100 and must reach 40 for discovery. The desk checks category membership, policy consistency and the final decision. Reviews cannot mint work credits.</p>
+<p>Each worker generates a temporary Ed25519 key. The desk checks its signature, fresh request ID and role. SQLite stores normal score changes across restarts. Accepted steps earn 5 points. Rejected submissions lose 15. Scores start at 50, stay between 0 and 100 and must reach 40 for discovery. The desk checks category membership, policy consistency and the final decision. Reviews cannot mint work credits.</p>
 <h2>Attack results · isolated runs</h2>
 <table><tr><th>Attempt</th><th>Observed response</th><th>Trust after test</th></tr>
 <tr><td>Ash claims Vale’s identity</td><td>Vale’s public key rejects Ash’s signature. The host attributes the attempt to Ash.</td><td>Ash 35<br>Vale 50</td></tr>
 <tr><td>Three extra accounts rate Ash five stars</td><td>Valid signatures prove authorship only. Unsolicited reviews earn no credit.</td><td>Ash 50<br>Each reviewer 35</td></tr>
 <tr><td>Ash reverses eligibility</td><td>The desk recomputes the rule. Ash falls below the cutoff. Vale delivers the correct draft.</td><td>Ash 35<br>Vale 55</td></tr></table>
 <h2>Bonus · automatic recovery</h2>
-<p>Inspired by a support queue that reassigns a failed ticket, Pine searches again after a rejection. One retry limits loops. Stop cancels pending work and keeps the trail available for inspection.</p>
+<p>After a failed draft, the desk searches again for an eligible writer. One retry limits loops. Stop cancels pending work and keeps the trail available for inspection.</p>
 <h2>Scope and honest limits</h2>
-<p>One browser hosts all agents for an offline, repeatable demo. It assumes a trusted host and does not isolate hostile code. Reload resets scores. Repeated easy jobs can inflate trust. The small classifier can choose a wrong but valid category, which downstream checks may accept. The bad-work test covers the writer only. An external model and persistent accounts were omitted to keep setup local and avoid secrets.</p>
+<p>The local coordinator is trusted. Processes share one computer and user account. Rules can miss unusual wording or negation. Repeated easy jobs inflate scores. Attack tests use temporary scores. We omitted external models and remote accounts to keep fictional tickets local and avoid API keys. The offline fallback uses browser keys and temporary history.</p>
 <h2>AI log · ChatGPT / Codex</h2>
-<p>AI assisted with track selection, implementation, tests, documentation and demo capture. Its initial bad-work test silently skipped the attacker on unknown tickets. Testing exposed this. The revised simulation logs a switch to a supported fixture while normal runs still defer. The browser test also switched to raw status text after CSS capitalisation caused a false failure.</p></html>
+<p>ChatGPT / Codex assisted with design, implementation, tests and recording. The original bad-work test skipped unknown requests. We added a visible fixture switch and tested recovery on day 31. Further tests checked conflicting clues, attack isolation and score persistence across restarts.</p></html>
