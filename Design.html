@@ -1,20 +1,18 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>Relay | Design and AI log</title>
 <style>@page{size:A4;margin:13mm}body{max-width:720px;margin:auto;color:#10233f;font:15px/1.42 system-ui}h1{font-size:32px;margin:10px 0}h2{font-size:18px;color:#1659bd;margin:15px 0 3px}p{margin:3px 0}td,th{padding:8px;text-align:left;border-bottom:1px solid #b5cfc9}table{border-collapse:collapse}th{background:#edf4ff}small{letter-spacing:2px}@media print{body{font-size:9.8pt;line-height:1.32}}</style>
 <small>DUMROO 2026 &nbsp; / &nbsp; PROBLEM 02</small>
-<h1>Relay · Who should an agent trust?</h1>
-<p>Three workers turn a fictional return request into a draft. A valid signature identifies the worker. The desk still has to check the decision. Nothing is sent or refunded.</p>
-<h2>Discovery and control</h2>
-<p>FastAPI starts nine local worker processes. Iris matches phrases and nominates a policy reader. Pine checks the deadline and nominates a writer. Each consults the directory for permission, availability and at least 40 trust. Expertise ranks first, then trust, then alphabetical ID. The desk validates both nominations. Operators can pause, step, stop and export the trail.</p>
-<p>For damaged headphones on day 18, Vale proposes an in-window decision under the 30-day rule. Take Vale offline and Sage steps in. “Doesn’t work” indicates damage. “Does not fit” indicates preference. Other unresolved negation or conflicting categories trigger human review. For unfamiliar wording, a TF-IDF search over 12 fictional examples can suggest a category without authorizing a draft.</p>
-<h2>Evidence and reputation</h2>
-<p>Workers sign responses with temporary Ed25519 keys. The desk checks the signature, request ID, role, rule and decision. Trust starts at 50 and stays within 0–100. SQLite awards 5 once per order ID and role, even if the message, day or writer changes. Rejection costs 15. Test scores stay separate.</p>
-<h2>Observed results · isolated simulations</h2>
-<table><tr><th>Attempt</th><th>Response</th><th>Final trust</th></tr>
-<tr><td>Ash poses as Vale</td><td>Verification fails. The worker channel identifies Ash.</td><td>Ash 35, Vale 50</td></tr>
-<tr><td>Three five-star reviews</td><td>Signed ratings earn no work credit.</td><td>Ash 50, reviewers 35 each</td></tr>
-<tr><td>Ash reverses eligibility</td><td>Pine excludes Ash and selects Vale on one retry.</td><td>Ash 35, Vale 55</td></tr>
-<tr><td>Moss claims 40 days</td><td>The desk checks the 30-day rule and stops drafting.</td><td>Moss 35</td></tr></table>
-<h2>Limits and omissions</h2>
-<p>One trusted host controls enrolment. Shared rules can contain shared errors. The English cue list may miss indirect negation or flag harmless wording. The four fictional orders test credit limits without verifying customer ownership. Hosted models were omitted to keep tickets local.</p>
-<h2>AI log · ChatGPT / Codex</h2>
-<p>AI assisted with design, code, tests and recording. We rejected its earlier wording-based credit key. Adding one more exclamation point per run raised three scores from 50 to 100. Removing punctuation would still allow paraphrases. With a unique order ID and role pair, the same 12 runs end at 55 each. We also revised the blanket negation filter after it blocked genuine complaints. Tests cover both reported false approvals and the four valid complaints at their policy deadlines.</p></html>
+<h1>Relay · Can a team learn whom to trust?</h1>
+<p>Nine local workers handle fictional support requests. Each has an owner, one permission and a temporary Ed25519 key. FastAPI checks the signature, request ID, permission and proposed handoff. Operators can inspect, step, stop or export the run. No payment, cancellation or message leaves the demo.</p>
+<h2>One request, different evidence</h2>
+<p>Iris uses a naive Bayes classifier trained on 33 examples to route tracking, invoice and cancellation requests. Phrase rules handle damage, preference and mismatch. TF-IDF offers hints for human review. Pine retrieves the order or policy and chooses a writer. For a cancellation, the writer proposes a hold review during packing or return guidance after dispatch. It signs the full reply. The desk rejects facts, actions and wording outside the approved set.</p>
+<h2>Feedback changes discovery</h2>
+<p>Online candidates need the right permission and 40 trust. Rank adds 8 for expertise and 6 per star above or below 3, starting with two neutral ratings. One credit per order and role earns 5. One receipt-backed review adjusts the original writer by −2 to +2. After a damage job, Vale trails Sage 55 to 58 on mismatch. A five-star review raises Vale’s rank to 61 and changes the next choice.</p>
+<h2>Observed trials · isolated scores start at 50</h2>
+<table><tr><th>Attempt</th><th>What happened</th><th>Final trust</th></tr>
+<tr><td>Impersonation</td><td>Ash claims Vale’s identity. The signature fails.</td><td>Ash 35, Vale 50</td></tr>
+<tr><td>Fake ratings</td><td>Three signed reviews have no matching receipt.</td><td>Ash 50, reviewers 35 each</td></tr>
+<tr><td>Wrong action</td><td>Ash fails the action check. Pine retries once.</td><td>Ash 35, Vale 55</td></tr>
+<tr><td>False policy</td><td>Moss supplies an invented deadline. Draft blocked.</td><td>Moss 35</td></tr>
+<tr><td>Custom reply</td><td>Vale promises payment. Sage recovers, or the desk defers if Sage is offline.</td><td>Vale 35, backup 55 if available</td></tr></table>
+<h2>Limits and AI log · ChatGPT / Codex</h2>
+<p>AI assisted with code, tests, design and capture. We rejected wording-based rewards after punctuation changes raised scores to 100. Order-based credit kept them at 55. We also replaced identity-specific cheating with selectable faults. After tuning on 20 cases, the router matched 13 of 16 separate synthetic labels. Three unfamiliar messages went to human review. The trusted host, small English dataset, fixed reply templates and simulated ownership limit real-world use. Live integrations were omitted to protect the fictional sandbox.</p></html>

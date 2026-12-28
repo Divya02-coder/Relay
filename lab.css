@@ -42,3 +42,5 @@ button:disabled{opacity:.45;cursor:default}
 .event span{display:block;color:#1e559e;font-size:13px;margin-top:4px}
 summary{color:#275492}
 @media(max-width:820px){.grid{display:block}main,header div{padding:0 12px}.heading span{display:none}h1{font-size:25px}section{padding:15px}header div{font-size:12px}.actions{gap:6px}.attacks button{padding:9px 3px;font-size:13px}}
+
+#probe,#rate{background:#102c4a;color:white;margin-top:10px}#stars{width:auto;flex:1}#result,.event{overflow-wrap:anywhere}label{min-width:0}

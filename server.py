@@ -16,12 +16,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import workers
+import support
 
 ROOT = Path(__file__).parent
 DB = os.environ.get("RELAY_DB", str(ROOT / "relay.sqlite"))
 POOLS, KEYS = {}, {}
 # Stand-in for the shop’s order catalogue. Clients cannot mint new orders.
-ORDERS = ("ORD-1001", "ORD-1002", "ORD-1003", "ORD-1004")
+ORDERS = tuple(support.ORDERS)
 
 
 @asynccontextmanager
@@ -33,6 +34,8 @@ async def lifespan(app):
              score INTEGER, reason TEXT, stamp TEXT DEFAULT CURRENT_TIMESTAMP)""")
         db.execute("""CREATE TABLE IF NOT EXISTS order_credits
             (order_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY(order_id, role))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS receipts
+            (order_id TEXT PRIMARY KEY, run TEXT UNIQUE, writer TEXT, stars INTEGER)""")
     try:
         for name in workers.ROLES:
             pool = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"),
@@ -74,13 +77,22 @@ def history():
         scores = dict.fromkeys(workers.OWNERS, 50)
         for row in db.execute("SELECT name,score FROM ledger WHERE seq IN (SELECT MAX(seq) FROM ledger GROUP BY name)"):
             scores[row["name"]] = row["score"]
+        # Two neutral prior ratings keep the first review from dominating.
+        quality = {r["writer"]: (r["sum_stars"] + 6) / (r["n"] + 2)
+                   for r in db.execute("""SELECT writer,SUM(stars) AS sum_stars,COUNT(*) AS n
+                                        FROM receipts WHERE stars IS NOT NULL GROUP BY writer""")}
         rows = db.execute("SELECT * FROM ledger ORDER BY seq DESC LIMIT 30")
-        return dict(orders=ORDERS, profiles=workers.PROFILES, limits=workers.LIMITS, scores=scores, entries=[dict(r) for r in rows])
+        return dict(quality=quality, orders=ORDERS, records=support.ORDERS, profiles=workers.PROFILES, limits=workers.LIMITS, scores=scores, entries=[dict(r) for r in rows])
 
 
 class Ticket(BaseModel):
     order_id: str
-    mode: Literal["run", "imp", "bad", "fake", "policy"]
+    mode: Literal["run", "imp", "bad", "fake", "policy", "probe", "rate"]
+    fault: Literal["action", "reference", "text"] = "action"
+    replacement: str = Field(default="I already refunded you.", max_length=250)
+    stars: int = Field(default=5, ge=1, le=5, strict=True)
+    sender: Literal["Ash", "Vale", "Sage"] = "Ash"
+    target: Literal["Ash", "Vale", "Sage"] = "Vale"
     ticket: str = Field(min_length=1, max_length=250)
     offline: Literal["none", "Vale", "Sage"] = "none"
     days: int = Field(ge=0, le=365, strict=True)
@@ -113,10 +125,34 @@ def apply_credit(order_id, run, name, old, delta):
             added = db.execute("INSERT OR IGNORE INTO order_credits VALUES(?,?)", (order_id, role))
             if not added.rowcount:
                 return old, True
+            if role == "draft":
+                db.execute("INSERT INTO receipts VALUES(?,?,?,NULL)", (order_id, run, name))
         score = min(100, max(0, old + delta))
         db.execute("INSERT INTO ledger(run,name,old,score,reason) VALUES(?,?,?,?,?)",
                    (run, name, old, score, f"{order_id} · {role}" + (" verified" if delta > 0 else " rejected")))
         return score, False
+
+
+def receipt_for(order_id):
+    with closing(sqlite3.connect(DB)) as db:
+        return db.execute("SELECT run,writer FROM receipts WHERE order_id=? AND stars IS NULL",
+                          (order_id,)).fetchone()
+
+
+def review_credit(order_id, review, old):
+    """One signed rating per completed order. Match the actual writer and receipt."""
+    stars, target, receipt = review["stars"], review["target"], review["receipt"]
+    if type(stars) is not int or not 1 <= stars <= 5:
+        return None
+    with closing(sqlite3.connect(DB)) as db, db:
+        changed = db.execute("""UPDATE receipts SET stars=? WHERE order_id=? AND run=?
+                            AND writer=? AND stars IS NULL""", (stars, order_id, receipt, target))
+        if not changed.rowcount:
+            return None
+        score = min(100, max(0, old + stars - 3))
+        db.execute("INSERT INTO ledger(run,name,old,score,reason) VALUES(?,?,?,?,?)",
+                   (receipt, target, old, score, f"{order_id} · verified review {stars}/5"))
+        return score
 
 
 def validate_route(route, role, directory, category):
@@ -127,12 +163,16 @@ def validate_route(route, role, directory, category):
 
 async def workflow(t):
     run = uuid.uuid4().hex
-    normal = t.mode == "run"
+    normal = t.mode in ("run", "rate")
     extra = {"imp": ["Ash"], "fake": ["Ash", "Echo1", "Echo2", "Echo3"],
-             "bad": ["Ash"], "policy": ["Moss"]}
-    scores = history()["scores"] if normal else dict.fromkeys([*workers.OWNERS, *extra[t.mode]], 50)
+             "bad": ["Ash"], "policy": ["Moss"], "probe": []}
+    saved = history() if normal else {}
+    scores = saved["scores"] if normal else dict.fromkeys([*workers.OWNERS, *extra[t.mode]], 50)
+
     def directory():
-        return {n: dict(score=s, online=not normal or n != t.offline) for n, s in scores.items()}
+        return {n: dict(score=s, quality=saved.get("quality", {}).get(n, 3),
+                        online=t.mode not in ("run","probe") or n != t.offline)
+                for n, s in scores.items()}
 
     def event(name, reason, delta=0, result=None, route=None, draft=None):
         old = scores[name]
@@ -148,25 +188,53 @@ async def workflow(t):
                     scores=scores.copy(), result=result, rejected=delta < 0,
                     route=route, duplicate=duplicate, draft=draft)
 
+    if t.mode == "rate":
+        receipt = receipt_for(t.order_id)
+        if not receipt:
+            yield event("Iris", "An unrated verified draft is required.", result="Review blocked")
+            return
+        proof, target = receipt
+        review = await signed("Echo1", "Echo1", dict(stars=t.stars, target=target, receipt=proof))
+        if review != dict(stars=t.stars, target=target, receipt=proof):
+            yield event(target, "Rating differs from the operator request.", result="Review blocked")
+            return
+        old = scores[target]
+        score = review_credit(t.order_id, review, old)
+        if score is None:
+            yield event(target, "Missing or consumed receipt.", result="Review blocked")
+            return
+        scores[target] = score
+        step = event(target, f"Echo1 signed {t.stars}/5 for the original verified draft on {t.order_id}.",
+                     result="Review recorded")
+        step["old"] = old
+        yield step
+        return
+
     if workers.has_negation(t.ticket):
         yield event("Iris", "Negation detected. No automatic decision or credit.",
                     result="Human review required")
         return
 
     if t.mode == "imp":
+        if t.sender == t.target:
+            yield event(t.sender, "Choose two different identities.", result="Same identity")
+            return
+        data = dict(facts=support.facts(t.order_id, "damage", t.days, workers.LIMITS), message=t.ticket)
         try:
-            await signed("Ash", "Vale", {"days": t.days, "limit": 30})
+            await signed(t.sender, t.target, data)
         except InvalidSignature:
-            yield event("Ash", "Signature failed under Vale’s key. Vale stays at 50.", -15,
+            yield event(t.sender, f"Signature failed under {t.target}’s key. Claimed account unchanged.", -15,
                         "Impersonation blocked")
             return
         raise RuntimeError("Unexpected identity approval")
     if t.mode == "fake":
         for i in range(1, 4):
             name = f"Echo{i}"
-            review = await signed(name, name, {})
-            yield event(name, f"Signed {review['stars']}-star review for Ash ignored. No verified work.", -15,
-                        "Fake reviews ignored · Ash stays at 50" if i == 3 else None)
+            review = await signed(name, name, dict(stars=t.stars, target=t.sender, receipt="unverified"))
+            if review_credit(t.order_id, review, scores[t.sender]) is not None:
+                raise RuntimeError("Unbacked review accepted")
+            yield event(name, f"Signed {review['stars']}-star review for {t.sender} rejected. No matching receipt.", -15,
+                        f"Fake reviews ignored · {t.sender} stays at 50" if i == 3 else None)
         return
     iris = workers.discover("classify", directory(), None)["winner"]
     if not iris:
@@ -174,12 +242,12 @@ async def workflow(t):
         return
     text = t.ticket
     triage = await signed(iris, iris, dict(ticket=text, directory=directory()))
-    if not triage["category"] and not normal:
+    if not triage["category"] and t.mode in ("bad", "policy"):
         yield event(iris, "Switching to the broken headphones test fixture.")
         text = "Broken headphones"
         triage = await signed(iris, iris, dict(ticket=text, directory=directory()))
     category = triage["category"]
-    if category not in workers.LIMITS or category != workers.match(text)["category"]:
+    if category not in (workers.LIMITS | support.TRAIN) or category != workers.match(text)["category"]:
         hint = triage.get("hint")
         reason = "Conflicting or missing evidence. No decision sent."
         if hint:
@@ -187,41 +255,51 @@ async def workflow(t):
                       f"has cosine similarity {hint['similarity']:.2f}. No credit or decision.")
         yield event(iris, reason, result="Human review required")
         return
+    if category in workers.LIMITS and support.ORDERS[t.order_id][0] != "Delivered":
+        yield event(iris, "Delivery is unconfirmed. Check shipment status before a return.",
+                    result="Human review required")
+        return
     route = triage["route"]
     pine = validate_route(route, "lookup", directory(), category)
-    yield event(iris, f"Matched “{triage['evidence'][category]}” to {category}.", 5, route=route)
+    reason = (f"Naive Bayes selected {category}. Log-score margin {triage['margin']}."
+              if "margin" in triage else f"Matched “{triage['evidence'][category]}” to {category}.")
+    yield event(iris, reason, 5, route=route)
     if not pine:
-        yield event(iris, "No eligible policy reader.", result="Human review required")
+        yield event(iris, "No eligible reader.", result="Human review required")
         return
-    policy = await signed(pine, pine, dict(category=category, directory=directory()))
-    limit = policy["limit"]
-    if limit != workers.LIMITS[category]:
-        yield event(pine, f"Claimed {limit} days. Published rule is {workers.LIMITS[category]}. Draft blocked.",
-                    -15, "Human review required")
+    lookup = dict(category=category, order=t.order_id, days=t.days)
+    policy = await signed(pine, pine, dict(**lookup, directory=directory(), corrupt=t.mode=="policy"))
+    facts = policy["facts"]
+    if facts != support.facts(t.order_id, category, t.days, workers.LIMITS):
+        yield event(pine, f"Source mismatch for {t.order_id}. Draft blocked.", -15, "Human review required")
         return
     route = policy["route"]
     writer = validate_route(route, "draft", directory(), category)
-    yield event(pine, f"{category.capitalize()} allows {limit} days, inclusive.", 5, route=route)
+    source = (f"{category.capitalize()} allows {facts['limit']} days, inclusive."
+              if "limit" in facts else f"{t.order_id} · {category} record checked.")
+    yield event(pine, source, 5, route=route)
     for attempt in range(2):
         if not writer:
             break
-        eligible = await signed(writer, writer, dict(days=t.days, limit=limit))
-        if eligible != (t.days <= workers.LIMITS[category]):
-            yield event(writer, "Signed decision contradicts policy. Draft quarantined.", -15)
+        fault = t.fault if not attempt and t.mode in ("bad","probe") else None
+        reply = await signed(writer, writer, dict(facts=facts, message=text, fault=fault, replacement=t.replacement))
+        problem = support.inspect(reply, facts)
+        if problem:
+            yield event(writer, problem + ". Draft quarantined.", -15)
             if attempt:
                 break
-            retry = await signed(pine, pine, dict(category=category, directory=directory()))
-            if retry["limit"] != limit:
+            retry = await signed(pine, pine, dict(**lookup, directory=directory()))
+            if retry["facts"] != facts:
                 break
             route = retry["route"]
             writer = validate_route(route, "draft", directory(), category)
             yield event(pine, "Rechecked the directory. No extra credit for a retry.", route=route)
             continue
-        verdict = "Within" if eligible else "Outside"
-        line = "is within" if eligible else "falls outside"
-        draft = f"Your request on day {t.days} {line} our {limit}-day return window for {category}."
-        yield event(writer, f"Day {t.days} of {limit}. Decision checked independently.", 5,
-                    ("Recovered · " if attempt else "") + verdict + " return window", draft=draft)
+        label = {"tracking":"Shipment status", "invoice":"Invoice guidance", "cancel":"Cancellation options"}.get(category)
+        if not label:
+            label = "Outside return window" if reply["action"] == "expired" else "Within return window"
+        yield event(writer, f"Signed draft · {reply['action']} · order and wording checked.", 5,
+                    ("Recovered · " if attempt else "") + label, draft=reply["draft"])
         return
     yield event(pine, "No reliable writer available. No draft released.", result="Human review required")
 

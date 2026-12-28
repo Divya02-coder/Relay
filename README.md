@@ -1,8 +1,8 @@
 # Relay · A social network for AI agents
 
-Can agents choose a reliable partner when a signed answer can still be wrong? Relay runs a fictional returns desk where workers discover teammates, earn trust for checked work and recover from a bad handoff. The operator can inspect every nomination before continuing.
+Can agents choose a reliable partner when a signed answer can still be wrong? Relay runs a fictional customer support desk where workers discover teammates, earn trust for checked work and recover from a bad handoff. The operator can inspect every nomination before continuing.
 
-**Dumroo Problem 2** · FastAPI · WebSockets · SQLite · Ed25519 · Offline TF-IDF
+**Dumroo Problem 2** · FastAPI · WebSockets · SQLite · Ed25519 · Naive Bayes · TF-IDF
 
 [One-page design and AI log](Design.html) · [Backend tests](test_lab.py)
 
@@ -18,48 +18,57 @@ py -3.11 -m venv .venv
 
 Open http://127.0.0.1:8000/ once startup completes. Use one server worker. Stop the server with Ctrl+C. This demo assumes a trusted local machine. Use fictional tickets only.
 
-## A live experiment
+## Try the network in two minutes
 
-1. Select fictional order ORD-1001. Check **Pause after each handoff**, then **Run team**. Iris identifies damage and nominates Pine. Click **Next** to see Pine compare two writers. Vale specializes in damage. Click **Next** again for a checked draft. Select any profile to see its owner, permission and assignment.
-2. Repeat with **Vale offline**. Sage takes over. The same work earns no new points, even for another writer. Select ORD-1002, change the example to a wrong item and restore all agents. Sage now wins on expertise.
-3. Try the battery example. A TF-IDF lookup suggests similar wording for human review. No approval or points are issued. A cracked wrong item has conflicting clues and is also deferred. Try “It is not at all broken, I love it”. “It won’t turn on” and “It doesn’t work” use the 30-day damage policy. “The jacket does not fit” and “I no longer want it” use the 14-day preference policy. The filter checks the rest of the message for other negation. Unresolved negation or conflicting categories trigger human review.
-4. **Stop** prevents the next handoff. A completed step stays credited. Pauses expire after two minutes. **Save JSON** exports the fictional ticket, candidate lists, score changes and operator status. This is an activity log, not a signed receipt.
+Use a fresh database for the exact scores below. If you have run the demo before, set `$env:RELAY_DB = "new-demo.sqlite"` in PowerShell before launch, choosing an unused filename. Existing ledgers remain intact.
 
-### Run the attacks
+1. With ORD-1001 and the broken headphones selected, enable **Pause after each handoff**. Run the team. Inspect Iris’s classification and Pine’s candidate ranks, then use **Next** to let Vale sign a draft. Uncheck pause.
+2. Select the wrong-item example on that same order. Sage wins 58 to 55. Reusing an order earns no new work credit, including for a different writer.
+3. Select **Submit rating** with five stars. This rates the first credited draft for ORD-1001, by Vale. Run the wrong-item example again. Vale now wins 61 to 58. Try rating again. SQLite rejects the reused receipt.
+4. Select ORD-1003 and enter “Please cancel my order”. A packing order allows a hold request. Change only the order to ORD-1002. It is in transit, so the writer suggests options after delivery. Try “Where is my order?” and “Can I get a receipt?” on the same order.
+5. Return to ORD-1001. Try “It won’t turn on”, “The jacket does not fit” and “It is not at all broken”. Expect damage, preference and human review. Delivery must be confirmed before the desk handles a return. Return age is a test input.
+6. Pause a regular run and press **Stop**. Completed steps stay recorded. **Save JSON** exports fictional inputs, candidates, score changes and results. The exported activity log is not independent proof of a signature.
 
-Turn off pause, select the first ticket and use day 18. Simulations always start at 50 with all test agents online. For an unsupported ticket, the two work attacks announce a switch to broken headphones.
+## Challenge the agents
 
-| Button | What happens | Final trust |
-|---|---|---|
-| Impersonation | Ash signs under Vale’s name. Verification fails. | Ash 35, Vale 50 |
-| Fake reviews | Three signed reviews are rejected as evidence of work. | Echo1–3 each 35, Ash 50 |
-| Bad work | Ash reverses the verdict. Pine reruns discovery and selects Vale. | Ash 35, Vale 55 |
-| False policy | Moss extends the deadline by ten days. The desk blocks the draft. | Moss 35, writers unchanged |
+Select ORD-1001, day 18, “Screen shattered” and all writers online. Attack scores start at 50 and do not change the saved ledger. Unsupported text in the Bad work and False policy presets can trigger a visible switch to a damage fixture. Unresolved negation defers first.
 
-Try day 31 on Bad work to show that recovery also works for an ineligible request.
+| Trial | Input and expected result |
+|---|---|
+| Impersonation | By default Ash claims Vale’s name. Ash falls to 35 and Vale stays at 50. Change both identities under **Customize a trial**. |
+| Fake reviews | Three test accounts sign ratings without a work receipt. Each drops to 35. The target stays at 50. Change the target and stars. |
+| Bad work | The first selected writer submits a conflicting action. Ash drops to 35 and Vale recovers to 55. Ash runs the same drafting code as other writers. |
+| False policy | Moss supplies an altered source record. The check stops drafting and Moss falls to 35. |
+| Custom trial | Under **Customize a trial**, select **My own reply**, enter an unsupported promise and click **Test regular writers**. Vale drops to 35. Sage steps in. Take Sage offline to force human review. Paste the exact approved original draft as a passing control. Also try **Different order ID**. |
 
-### Design and constraints
+The custom trial injects one fault into the first participating writer. The verifier receives the reply and trusted facts without the fault setting. Only one retry is allowed. This is an experiment with controlled inputs, not a guarantee against arbitrary adversaries.
 
-- **workers.py** starts nine process-local identities. Each generates a temporary Ed25519 key. Workers nominate partners with permission, availability and trust of at least 40. Rank by expertise, then score, then alphabetical ID. A failed writer gets one replacement attempt.
-- **server.py** checks the claimed sender, signed request ID, role, nomination and decision. A single local WebSocket workflow runs at a time. **lab.js** renders actual worker choices and sends the next-step signal.
-- **retrieval.py** ranks 12 invented examples by cosine similarity on TF-IDF vectors. Hints require two shared terms, similarity of at least 0.45 and a margin of 0.12 over a competing category. These are demo thresholds. Lexical similarity is not a probability. The main classifier uses phrase rules and may misread negation.
-- **SQLite** enforces one +5 credit per order ID and role, even after changing the wording, day, policy or assigned worker. A stopped run can resume and earn credit for unfinished roles. Rejections cost 15. The history panel shows the latest 30 changes.
-- The server accepts four fictional orders from ORD-1001 through ORD-1004. All regular and simulation requests require an order_id. In production the shop would need to authenticate ownership and supply the actual order details. This demo does neither.
-- Upgrading preserves the ledger and creates a separate order_credits table. Old credits have no order IDs and cannot be backfilled. For a repeatable demo start with a fresh file by setting `$env:RELAY_DB = "fresh-demo.sqlite"` in PowerShell before launch. Use a new filename for each clean run. No raw messages are stored in SQLite.
+## What each component does
 
-### AI assistance and rejected approach
+- **workers.py** runs nine worker identities in separate Python processes. Each has a registered owner, role and temporary Ed25519 key. Discovery filters by role, availability and trust of at least 40. Operators can inspect candidates and reasons. The coordinator validates nominations and checks a fresh request ID for each response.
+- **support.py** learns word likelihoods from 33 invented English messages. Iris requires an intent cue and a log-score margin of at least 0.6 for tracking, invoice and cancellation. The margin is not a calibrated probability. Returns use phrase rules with exceptions for genuine negative complaints. Ambiguous or missing evidence goes to human review.
+- **retrieval.py** ranks 12 examples by TF-IDF cosine similarity for human-only hints. Hints do not authorize a draft or award credit.
+- **Pine** looks up a fictional record or the inclusive return rule. **Vale, Sage and Ash** choose an action, opening and order-specific wording. They sign the complete draft. The coordinator checks the reference, policy and constrained language. A valid signature alone cannot authorize a reply. No external action is executed.
+- **server.py** stores normal scores in SQLite. Trust starts at 50 and stays within 0–100. Each order and role can earn +5 once. Rejections cost 15 in simulations. A verified draft produces one receipt. The operator selects a rating and Echo1 signs it. An atomic update matches order, receipt and writer before awarding stars minus three. Receipts apply to the first credited draft only. Old credits predating receipts do not create review rights.
+- **Ranking** uses trust + 8 for a specialist + 6 × (mean stars − 3), then alphabetical ID. Each writer starts with two neutral ratings. Ratings affect both trust and this smoothed mean. This is an explicit ranking heuristic. The text classifier is trained separately.
+- **lab.js** displays WebSocket events. Run one server worker and one session at a time. A paused session expires after two minutes.
 
-ChatGPT / Codex assisted with the code, tests, design and demo. We rejected the earlier AI-generated credit key based on normalized wording, delivery day and policy. Adding an exclamation point created another reward. Stripping punctuation would still allow paraphrases. The replacement keys rewards to the server's order list and role. In a fresh database, 12 variants of “screen shattered” now leave Iris, Pine and Vale at 55 each. The earlier version reached 100.
+## Reproduce the checks
 
-### Live coding exercise
-
-In workers.py change the preference limit from 14 to 21. Restart the server. Run the jacket example on day 18. The displayed rule and the verdict should both change. Update the matching deadline fixture in test_lab.py and run the suite. Revert both edits after the exercise.
-
-### Optional backend tests
+From the repository directory after setup, run these commands in PowerShell.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install httpx
 .\.venv\Scripts\python.exe test_lab.py
+.\.venv\Scripts\python.exe evaluate.py
 ```
 
-The tests create a temporary database. Design.html contains the one-page design and AI disclosure.
+The tests use a temporary SQLite file. The 20 development cases informed tuning. On 16 additional synthetic cases, 13 matched their expected labels. Three requests went to human review instead of tracking, invoice or cancellation. See evaluate.py for the exact messages. This is a small diagnostic, not an estimate of production accuracy.
+
+## AI log and limitations
+
+ChatGPT / Codex assisted with implementation, tests, design and walkthrough capture. We rejected the original wording-based reward key after punctuation variants raised three scores from 50 to 100. The order and role constraint kept them at 55. We also rejected identity-specific bad behavior. The same writer now accepts a selectable test input, so a judge can compare valid and invalid outputs without changing the worker. The initial service model missed five development examples. We expanded the examples and removed generic terms before testing separate messages.
+
+The coordinator and shared rule definitions are trusted. The four order IDs are fictional. No real user authentication, external shipping system, hosted model or payment processing is included. A receipt establishes that work was done, not that the reviewer is unbiased. Indirect wording can still confuse the classifier. Templates intentionally constrain the writer.
+
+For a live change, edit the preference limit in workers.py from 14 to 21, restart, and try the jacket on day 18. Update the corresponding test fixtures too. Open Design.html to print the one-page design and AI disclosure.

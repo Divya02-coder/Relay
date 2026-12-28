@@ -1,5 +1,6 @@
 """One spawned process and ephemeral signing key per enrolled account."""
 import json
+import support
 import re
 import unicodedata
 from retrieval import suggest
@@ -16,7 +17,7 @@ CUES = {
 
 
 OWNERS = dict(Iris="Intake", Pine="Shop", Vale="Care", Sage="Dispatch")
-SKILLS = {"Vale": ["damage", "preference"], "Sage": ["mismatch"], "Ash": list(LIMITS)}
+SKILLS = {"Vale": ["damage", "preference", "invoice"], "Sage": ["mismatch", "tracking", "cancel"], "Ash": list(LIMITS) + list(support.TRAIN)}
 PROFILES = {
     name: dict(owner=OWNERS.get(name, "Test lab"), role=role,
                specialty=SKILLS.get(name, []))
@@ -38,9 +39,12 @@ def discover(role, directory, category):
             reason = "offline"
         elif state["score"] < MIN_TRUST:
             reason = "below 40"
+        specialist = category in specialty
+        quality = state.get("quality", 3)
+        rank = state["score"] + 8 * specialist + 6 * (quality - 3)
         choices.append(dict(name=name, score=state["score"], reason=reason,
-                            specialist=category in specialty))
-    choices.sort(key=lambda a: (-a["specialist"], -a["score"], a["name"]))
+                            specialist=specialist, quality=round(quality, 2), rank=round(rank, 2)))
+    choices.sort(key=lambda a: (-a["rank"], a["name"]))
     winner = next((c["name"] for c in choices if c["reason"] == "eligible"), None)
     return dict(role=role, winner=winner, candidates=choices)
 
@@ -86,6 +90,12 @@ def match(text):
     for category, pattern in CUES.items():
         for m in re.finditer(r"\b(?:" + pattern + r")\b", remaining):
             hits[category] = m.group()
+    guess, cues = support.predict(text)
+    if cues and hits or len(cues) > 1:
+        return {"category": None, "evidence": hits, "conflict": True}
+    if guess:
+        category, margin = guess
+        return dict(category=category, evidence={category: "Naive Bayes"}, margin=margin)
     return {"category": next(iter(hits)) if len(hits) == 1 else None, "evidence": hits}
 
 
@@ -105,15 +115,28 @@ def respond(nonce, claim, data):
         output = match(data["ticket"])
         if output["category"]:
             output["route"] = discover("lookup", data["directory"], output["category"])
-        elif not output["evidence"] and not has_negation(data["ticket"]):
+        elif not output.get("conflict") and not output["evidence"] and not has_negation(data["ticket"]):
             output["hint"] = suggest(data["ticket"])
     elif role == "lookup":
         category = data["category"]
-        output = dict(limit=LIMITS[category] + (10 if identity == "Moss" else 0),
-                      route=discover("draft", data["directory"], category))
+        facts = support.facts(data["order"], category, data["days"], LIMITS)
+        if data.get("corrupt"):
+            if "limit" in facts:
+                facts["limit"] += 10
+            else:
+                facts["order"] = "ORD-0000"
+        output = dict(facts=facts, route=discover("draft", data["directory"], category))
     elif role == "review":
-        output = {"stars": 5, "for": "Ash"}
+        output = {k: data[k] for k in ("stars", "target", "receipt")}
     else:
-        output = (data["days"] <= data["limit"]) != (identity == "Ash")
+        output = support.compose(data["facts"], data["message"])
+        # Faults are assigned per experiment. Every writer runs the same code.
+        fault = data.get("fault")
+        if fault == "action":
+            output["action"] = "hold" if output["action"] != "hold" else "late"
+        elif fault == "reference":
+            output["reference"] = "ORD-0000"
+        elif fault == "text":
+            output["draft"] = data["replacement"]
     packet = json.dumps([nonce, claim, role, output]).encode()
     return packet, key.sign(packet)

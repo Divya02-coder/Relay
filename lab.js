@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const modes = ['run','bad','fake','imp','policy'];
+const modes = ['run','bad','fake','imp','policy','probe','rate'];
 let trail=[], request, socket, timer, profiles, version=0;
 $('message').value=$('ticket').value;
 $('ticket').onchange=()=>{$('message').value=$('ticket').value};
@@ -13,7 +13,7 @@ function row(parent,title,detail,warn=false,route=null){
     const line=document.createElement('span');
     line.textContent=route.candidates.map(c=>{
       const why=c.reason!=='eligible'?c.reason:c.specialist?'specialist':'eligible';
-      return c.name+' '+c.score+' ('+why+')';
+      return c.name+' · '+why+' · rank '+c.rank+' · rating '+c.quality;
     }).join(' · ');
     div.append(line);
   }
@@ -24,7 +24,7 @@ function map(scores, selected){
   $('map').replaceChildren();
   for(const [name,score] of Object.entries(scores)){
     const last=trail.findLast(e=>e.name===name);
-    const p=profiles[name], offline=request?.mode==='run' && request.offline===name;
+    const p=profiles[name], offline=['run','probe'].includes(request?.mode) && request.offline===name;
     const button=document.createElement('button'), role=document.createElement('span');
     button.textContent=name+' · '+score;
     role.textContent=offline?'Offline':p.role;
@@ -48,7 +48,7 @@ async function refresh(initial=false){
   for(const e of data.entries.reverse())row('history',e.name+' · '+e.old+' → '+e.score,e.reason+' · '+e.stamp+' UTC');
   if(initial){
     profiles=data.profiles;
-    for(const id of data.orders) $('order').add(new Option(id,id));
+    for(const id of data.orders) $('order').add(new Option(id+' · '+data.records[id][0],id));
     $('limits').textContent=Object.entries(data.limits).map(([k,v])=>k+' '+v+' days').join(' · ');
     map(data.scores,'Iris');
     $('status').textContent='Ready';
@@ -56,7 +56,7 @@ async function refresh(initial=false){
   }
 }
 function controls(busy){
-  for(const id of [...modes,'order','message','days','ticket','offline','step'])$(id).disabled=busy;
+  for(const id of [...modes,'sender','target','fault','replacement','stars','order','message','days','ticket','offline','step'])$(id).disabled=busy;
   $('stop').disabled=!busy;
   $('next').disabled=true;
   $('export').disabled=busy||!trail.length;
@@ -73,7 +73,7 @@ function finish(status,title,detail){
   if(socket)socket.close();
   socket=null;
   $('status').textContent=status;
-  result(status==='Complete'?(request.mode==='run'?'Regular team':'Isolated simulation'):status,title,detail);
+  result(status==='Complete'?(['run','rate'].includes(request.mode)?'Regular team':'Isolated simulation'):status,title,detail);
   controls(false);
   refresh().catch(()=>{$('history').textContent='History unavailable.'});
 }
@@ -86,12 +86,13 @@ function run(mode){
   if(socket||!$('days').reportValidity()||!$('message').reportValidity())return;
   controls(true);
   trail=[];
-  request={mode,order_id:$('order').value,ticket:$('message').value,days:Number($('days').value),offline:mode==='run'?$('offline').value:'none'};
+  request={mode,order_id:$('order').value,ticket:$('message').value,days:Number($('days').value),sender:$('sender').value,target:$('target').value,stars:Number($('stars').value),
+    replacement:$('replacement').value,fault:$('fault').value,offline:['run','probe'].includes(mode)?$('offline').value:'none'};
   $('feed').replaceChildren();
   $('map').replaceChildren();
   $('inspect').textContent='Discovering agents…';
   $('status').textContent='Running';
-  result('Discovery','Checking signed handoffs',mode==='run'?'Using saved scores.':'This test leaves regular scores unchanged.');
+  result('Discovery','Checking signed handoffs',['run','rate'].includes(mode)?'Using saved scores.':'This test leaves regular scores unchanged.');
   const ws=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/live');
   ws.onopen=()=>{if(ws===socket)ws.send(JSON.stringify(request))};
   ws.onclose=()=>{if(ws===socket)finish('Error','Connection closed','Check the local server and retry.')};
@@ -111,6 +112,7 @@ function run(mode){
     }else timer=setTimeout(next,900);
   };
 }
+$('fault').onchange=()=>{$('custom').hidden=$('fault').value!=='text'};
 $('next').onclick=next;
 for(const mode of modes)$(mode).onclick=()=>run(mode);
 $('stop').onclick=()=>finish('Stopped','Stopped by operator','Completed steps remain recorded.');

@@ -6,25 +6,36 @@
 <link rel="stylesheet" href="/lab.css">
 <header><div><strong><i>R</i> Relay</strong><span>Agent trust lab</span><small id="status">Connecting</small></div></header>
 <main>
-<div class="heading"><h1>Return request desk</h1><span>Local simulation &nbsp; / &nbsp; Fictional data only</span></div>
+<div class="heading"><h1>Customer support desk</h1><span>Local simulation &nbsp; / &nbsp; Fictional data only</span></div>
 <div class="grid">
 <aside>
 <section>
 <h2>Test ticket</h2>
 <label for="order">Fictional order ID</label><select id="order" required></select>
 <label for="ticket">Example</label>
-<select id="ticket"><option>My headphones arrived broken.</option><option>I changed my mind about the jacket.</option><option>I received the wrong item.</option><option>The wrong item arrived cracked.</option><option>My battery drains within minutes.</option><option>It is not at all broken, I love it.</option></select>
+<select id="ticket"><option>My headphones arrived broken.</option>
+<option>Where is my order?</option><option>Can I get a receipt?</option><option>Please cancel my order.</option><option>I changed my mind about the jacket.</option><option>I received the wrong item.</option><option>The wrong item arrived cracked.</option><option>My battery drains within minutes.</option><option>It is not at all broken, I love it.</option></select>
 <label for="message">Customer message</label>
 <textarea id="message" rows="2" maxlength="250" required></textarea>
-<div class="pair"><label>Days since delivery<input id="days" type="number" min="0" max="365" value="18" required></label>
+<div class="pair"><label>Return age (days)<input id="days" type="number" min="0" max="365" value="18" required></label>
 <label>Team availability<select id="offline"><option value="none">All online</option><option value="Vale">Vale offline</option><option value="Sage">Sage offline</option></select></label></div>
 <label class="toggle"><input type="checkbox" id="step"> Pause after each handoff</label>
 <div class="actions"><button id="run" disabled>Run team →</button><button id="next" disabled>Next</button><button id="stop" disabled>Stop</button></div>
 </section>
 <section>
 <h2>Attack simulations</h2>
-<p>Each test starts at 50 trust. Availability resets for the test.</p>
+<p>Each trial starts at 50. Try a custom reply on the regular writers without changing saved trust.</p>
 <div class="pair attacks"><button id="imp">Impersonation</button><button id="fake">Fake reviews</button><button id="bad">Bad work</button><button id="policy">False policy</button></div>
+<details><summary>Customize a trial</summary>
+<div class="pair">
+<label>Sender / review target<select id="sender"><option>Ash</option><option>Vale</option><option>Sage</option></select></label>
+<label>Claimed identity<select id="target"><option>Vale</option><option>Sage</option><option>Ash</option></select></label></div>
+<p>Use Impersonation or Fake reviews above to test these identities.</p>
+<label>First writer’s output<select id="fault"><option value="action">Inconsistent next step</option><option value="reference">Different order ID</option><option value="text">My own reply</option></select></label>
+<label id="custom" hidden>Replacement text<textarea maxlength="250" id="replacement">A refund has already been issued.</textarea></label>
+<button id="probe">Test regular writers →</button>
+<p>The first selected writer submits the chosen output. The usual checks decide whether it passes. This test respects offline settings.</p>
+</details>
 </section>
 <section><h2>Published policy</h2><p id="limits"></p><p>Deadlines include the final day. Drafts stay local.</p></section>
 </aside>
@@ -34,10 +45,15 @@
 <div class="row"><h2>Agent directory</h2><small>Trust / 100</small></div>
 <div id="map"></div>
 <p id="inspect"></p>
-<details><summary>How partners are chosen</summary>Match permission, availability and at least 40 trust. Prefer category expertise, then higher trust, then alphabetical ID. Verified work earns 5 once per order and role. Rejections cost 15.</details>
+<details><summary>How partners are chosen</summary>Match permission, availability and at least 40 trust. Rank by trust plus 8 for expertise and 6 per star above or below 3. Each writer starts with two neutral ratings. Ties use alphabetical ID. Verified work earns 5 once per order and role. Rejections cost 15.</details>
 </section>
 <section><div class="row"><h2>Decision trail</h2><button id="export" disabled>Save JSON ↓</button></div>
 <div id="feed" aria-live="polite">Signed handoffs will appear here.</div></section>
+<section>
+<div class="row"><h2>Rate verified work</h2><small>One review per order</small></div>
+<p>Rate the first credited draft for the selected order. The same star setting is used in the fake review test.</p>
+<div class="actions"><select id="stars" aria-label="Rating"><option value="5">5 stars (+2)</option><option value="4">4 stars (+1)</option><option value="3">3 stars (0)</option><option value="2">2 stars (−1)</option><option value="1">1 star (−2)</option></select><button id="rate">Submit rating</button></div>
+</section>
 <section><details><summary>Trust history · regular team</summary><div id="history"></div></details></section>
 </article>
 </div>
