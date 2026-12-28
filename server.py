@@ -114,6 +114,9 @@ async def signed(sender, claim, data):
     token, who, role, output = json.loads(packet)
     if (token, who, role) != (nonce, sender, workers.ROLES[sender]) or sender != claim:
         raise InvalidSignature
+    if role in ("review", "customer_review"):
+        # Bind attribution to the verified envelope, never to a payload field.
+        output["signer"] = who
     return output
 
 
@@ -141,6 +144,8 @@ def receipt_for(order_id):
 
 def review_credit(order_id, review, old):
     """One signed rating per completed order. Match the actual writer and receipt."""
+    if review.get("signer") != "Customer":
+        return None
     stars, target, receipt = review["stars"], review["target"], review["receipt"]
     if type(stars) is not int or not 1 <= stars <= 5:
         return None
@@ -151,7 +156,7 @@ def review_credit(order_id, review, old):
             return None
         score = min(100, max(0, old + stars - 3))
         db.execute("INSERT INTO ledger(run,name,old,score,reason) VALUES(?,?,?,?,?)",
-                   (receipt, target, old, score, f"{order_id} · verified review {stars}/5"))
+                   (receipt, target, old, score, f"{order_id} · Customer verified review {stars}/5"))
         return score
 
 
@@ -194,8 +199,8 @@ async def workflow(t):
             yield event("Iris", "An unrated verified draft is required.", result="Review blocked")
             return
         proof, target = receipt
-        review = await signed("Echo1", "Echo1", dict(stars=t.stars, target=target, receipt=proof))
-        if review != dict(stars=t.stars, target=target, receipt=proof):
+        review = await signed("Customer", "Customer", dict(stars=t.stars, target=target, receipt=proof))
+        if review != dict(signer="Customer", stars=t.stars, target=target, receipt=proof):
             yield event(target, "Rating differs from the operator request.", result="Review blocked")
             return
         old = scores[target]
@@ -204,8 +209,9 @@ async def workflow(t):
             yield event(target, "Missing or consumed receipt.", result="Review blocked")
             return
         scores[target] = score
-        step = event(target, f"Echo1 signed {t.stars}/5 for the original verified draft on {t.order_id}.",
+        step = event(target, f"Customer signed {t.stars}/5 for the original verified draft on {t.order_id}.",
                      result="Review recorded")
+        step["signer"] = review["signer"]
         step["old"] = old
         yield step
         return
@@ -233,7 +239,7 @@ async def workflow(t):
             review = await signed(name, name, dict(stars=t.stars, target=t.sender, receipt="unverified"))
             if review_credit(t.order_id, review, scores[t.sender]) is not None:
                 raise RuntimeError("Unbacked review accepted")
-            yield event(name, f"Signed {review['stars']}-star review for {t.sender} rejected. No matching receipt.", -15,
+            yield event(name, f"Signed {review['stars']}-star review for {t.sender} rejected. Only Customer can rate a verified draft.", -15,
                         f"Fake reviews ignored · {t.sender} stays at 50" if i == 3 else None)
         return
     iris = workers.discover("classify", directory(), None)["winner"]

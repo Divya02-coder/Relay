@@ -7,7 +7,7 @@ from retrieval import suggest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 ROLES = dict(Iris="classify", Pine="lookup", Vale="draft", Sage="draft", Moss="lookup", Ash="draft",
-             Echo1="review", Echo2="review", Echo3="review")
+             Customer="customer_review", Echo1="review", Echo2="review", Echo3="review")
 LIMITS = dict(damage=30, preference=14, mismatch=7)
 CUES = {
     "damage": r"broken|damaged|cracked|shattered|faulty|defective|torn|stopped working",
@@ -19,7 +19,7 @@ CUES = {
 OWNERS = dict(Iris="Intake", Pine="Shop", Vale="Care", Sage="Dispatch")
 SKILLS = {"Vale": ["damage", "preference", "invoice"], "Sage": ["mismatch", "tracking", "cancel"], "Ash": list(LIMITS) + list(support.TRAIN)}
 PROFILES = {
-    name: dict(owner=OWNERS.get(name, "Test lab"), role=role,
+    name: dict(owner="Order holder" if name == "Customer" else OWNERS.get(name, "Test lab"), role=role,
                specialty=SKILLS.get(name, []))
     for name, role in ROLES.items()
 }
@@ -126,7 +126,7 @@ def respond(nonce, claim, data):
             else:
                 facts["order"] = "ORD-0000"
         output = dict(facts=facts, route=discover("draft", data["directory"], category))
-    elif role == "review":
+    elif role in ("review", "customer_review"):
         output = {k: data[k] for k in ("stars", "target", "receipt")}
     else:
         output = support.compose(data["facts"], data["message"])

@@ -90,6 +90,23 @@ class Lab(unittest.TestCase):
             e = self.simulate("imp", sender=sender, target=target)[0]
             self.assertEqual((e["scores"][sender], e["scores"][target]), (35,50))
 
+    def test_only_customer_can_use_a_valid_receipt(self):
+        import asyncio
+
+        self.simulate()
+        order = "ORD-1001"
+        proof, writer = server.receipt_for(order)
+        for account in ("Echo1", "Echo2", "Echo3"):
+            review = asyncio.run(server.signed(account, account, dict(
+                stars=5, target=writer, receipt=proof, signer="Customer")))
+            self.assertEqual(review["signer"], account)
+            self.assertIsNone(server.review_credit(order, review, 55))
+            self.assertEqual(server.receipt_for(order), (proof, writer))
+        event = self.simulate("rate")[0]
+        self.assertEqual(event["signer"], "Customer")
+        self.assertEqual(event["score"], 57)
+        self.assertIsNone(server.receipt_for(order))
+
     def test_verified_review(self):
         self.assertEqual(self.simulate("rate")[0]["result"], "Review blocked")
         self.simulate()
