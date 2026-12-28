@@ -5,16 +5,17 @@ import os
 import sqlite3
 import uuid
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, contextmanager
 from pathlib import Path
 from typing import Literal
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+import sessions
 import workers
 import support
 
@@ -25,17 +26,35 @@ POOLS, KEYS = {}, {}
 ORDERS = tuple(support.ORDERS)
 
 
+@contextmanager
+def database():
+    current = sessions.CURRENT.get()
+    if current is not None:
+        yield current
+    else:
+        with closing(sqlite3.connect(DB)) as db:
+            yield db
+
+
+def initialize(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS ledger
+        (seq INTEGER PRIMARY KEY, run TEXT, name TEXT, old INTEGER,
+         score INTEGER, reason TEXT, stamp TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS order_credits
+        (order_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY(order_id, role))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS receipts
+        (order_id TEXT PRIMARY KEY, run TEXT UNIQUE, writer TEXT, stars INTEGER)""")
+
+
 @asynccontextmanager
 async def lifespan(app):
-    app.state.lock = asyncio.Lock()
-    with closing(sqlite3.connect(DB)) as db:
-        db.execute("""CREATE TABLE IF NOT EXISTS ledger
-            (seq INTEGER PRIMARY KEY, run TEXT, name TEXT, old INTEGER,
-             score INTEGER, reason TEXT, stamp TEXT DEFAULT CURRENT_TIMESTAMP)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS order_credits
-            (order_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY(order_id, role))""")
-        db.execute("""CREATE TABLE IF NOT EXISTS receipts
-            (order_id TEXT PRIMARY KEY, run TEXT UNIQUE, writer TEXT, stars INTEGER)""")
+    app.state.active = set()
+    app.state.store = None
+    if os.getenv("RELAY_HOSTED") == "1":
+        app.state.store = sessions.Store(DB, os.getenv("DATABASE_URL"))
+    else:
+        with database() as db:
+            initialize(db)
     try:
         for name in workers.ROLES:
             pool = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"),
@@ -71,8 +90,31 @@ def styles():
 
 
 @app.get("/history")
+def get_history(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    store = app.state.store
+    if store is None:
+        return history()
+    sid = request.cookies.get(sessions.COOKIE)
+    if not sessions.valid(sid):
+        sid = sessions.new_id()
+    response.set_cookie(sessions.COOKIE, sid, max_age=sessions.TTL, httponly=True,
+                        secure=request.url.scheme == "https" or bool(os.getenv("RENDER")), samesite="strict")
+    with closing(store.load(sid, initialize)) as db:
+        token = sessions.CURRENT.set(db)
+        try:
+            return history()
+        finally:
+            sessions.CURRENT.reset(token)
+
+
+@app.get("/healthz")
+def health():
+    return {"ready": len(KEYS) == len(workers.ROLES)}
+
+
 def history():
-    with closing(sqlite3.connect(DB)) as db:
+    with database() as db:
         db.row_factory = sqlite3.Row
         scores = dict.fromkeys(workers.OWNERS, 50)
         for row in db.execute("SELECT name,score FROM ledger WHERE seq IN (SELECT MAX(seq) FROM ledger GROUP BY name)"):
@@ -123,7 +165,7 @@ async def signed(sender, claim, data):
 def apply_credit(order_id, run, name, old, delta):
     """A retry or a second writer cannot collect the same order/role credit twice."""
     role = workers.ROLES[name]
-    with closing(sqlite3.connect(DB)) as db, db:
+    with database() as db, db:
         if delta > 0:
             added = db.execute("INSERT OR IGNORE INTO order_credits VALUES(?,?)", (order_id, role))
             if not added.rowcount:
@@ -137,7 +179,7 @@ def apply_credit(order_id, run, name, old, delta):
 
 
 def receipt_for(order_id):
-    with closing(sqlite3.connect(DB)) as db:
+    with database() as db:
         return db.execute("SELECT run,writer FROM receipts WHERE order_id=? AND stars IS NULL",
                           (order_id,)).fetchone()
 
@@ -149,7 +191,7 @@ def review_credit(order_id, review, old):
     stars, target, receipt = review["stars"], review["target"], review["receipt"]
     if type(stars) is not int or not 1 <= stars <= 5:
         return None
-    with closing(sqlite3.connect(DB)) as db, db:
+    with database() as db, db:
         changed = db.execute("""UPDATE receipts SET stars=? WHERE order_id=? AND run=?
                             AND writer=? AND stars IS NULL""", (stars, order_id, receipt, target))
         if not changed.rowcount:
@@ -315,18 +357,37 @@ async def live(ws: WebSocket):
     if ws.headers.get("origin") not in {"http://" + ws.headers["host"], "https://" + ws.headers["host"]}:
         await ws.close()
         return
+    store = app.state.store
+    sid = ws.cookies.get(sessions.COOKIE) if store else "local"
+    if store and not sessions.valid(sid):
+        await ws.close()
+        return
     await ws.accept()
     try:
         ticket = Ticket.model_validate(await asyncio.wait_for(ws.receive_json(), 15))
-        if app.state.lock.locked():
+        if sid in app.state.active or len(app.state.active) >= 32:
             await ws.send_json({"error": "Desk busy. Retry in a moment."})
             await ws.close()
             return
-        async with app.state.lock:
+        app.state.active.add(sid)
+        db = token = None
+        try:
+            if store:
+                db = store.load(sid, initialize)
+                token = sessions.CURRENT.set(db)
             async for step in workflow(ticket):
+                if store and ticket.mode in ("run", "rate") and step["old"] != step["score"]:
+                    store.save(sid, db)
+                elif store and step["result"] == "Review recorded":
+                    store.save(sid, db)
                 await ws.send_json(step)
                 if step["result"] or await asyncio.wait_for(ws.receive_text(), 120) != "next":
                     break
+        finally:
+            app.state.active.discard(sid)
+            if token is not None:
+                sessions.CURRENT.reset(token)
+                db.close()
     except WebSocketDisconnect:
         return
     except InvalidSignature:

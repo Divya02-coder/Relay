@@ -6,6 +6,16 @@ Can agents choose a reliable partner when a signed answer can still be wrong? Re
 
 [One-page design and AI log](Design.html) · [Backend tests](test_lab.py)
 
+## Hosted judge demo
+
+[Deploy this repository to Render](https://render.com/deploy?repo=https://github.com/Divya02-coder/Relay)
+
+The link opens the deploy setup. The service URL is issued by Render after deployment. The Blueprint requests one free Python web service and one free PostgreSQL database. Review both resources before approval. A free database is time-limited, so use a separate long-lived database for extended use. Check /healthz and run a sample ticket after launch.
+
+Hosted mode uses an HTTP-only browser cookie and independent score histories. Separate browser profiles can work simultaneously. A paused run reserves only its own session. Snapshots store scores, credits and review receipts, excluding ticket text. State expires after 24 hours of inactivity and expired rows are removed on later writes. Use a private browser window for a clean demonstration. Use fictional data only.
+
+The deployment uses one Uvicorn process with ten worker identities. Do not scale to multiple web processes without moving the session locks into shared storage. With RELAY_HOSTED=1 and no DATABASE_URL, the snapshot store falls back to SQLite for local testing. The local default keeps a single shared ledger for development.
+
 ## Python edition · Windows PowerShell
 
 Download the main branch ZIP, extract it and open PowerShell in the folder containing server.py. Python 3.11 or 3.12 is recommended. Install dependencies once with internet access. No API keys or GPU required.
@@ -51,7 +61,7 @@ The custom trial injects one fault into the first participating writer. The veri
 - **Pine** looks up a fictional record or the inclusive return rule. **Vale, Sage and Ash** choose an action, opening and order-specific wording. They sign the complete draft. The coordinator checks the reference, policy and constrained language. A valid signature alone cannot authorize a reply. No external action is executed.
 - **server.py** stores normal scores in SQLite. Trust starts at 50 and stays within 0–100. Each order and role can earn +5 once. Rejections cost 15 in simulations. A verified draft produces one receipt. The operator selects a rating and the dedicated fictional Customer account signs it. Echo1, Echo2 and Echo3 are simulation accounts. They cannot consume a receipt even if it is valid. An atomic update matches order, receipt and writer before awarding stars minus three. Receipts apply to the first credited draft only. Old credits predating receipts do not create review rights.
 - **Ranking** uses trust + 8 for a specialist + 6 × (mean stars − 3), then alphabetical ID. Each writer starts with two neutral ratings. Ratings affect both trust and this smoothed mean. This is an explicit ranking heuristic. The text classifier is trained separately.
-- **lab.js** displays WebSocket events. Run one server worker and one session at a time. A paused session expires after two minutes.
+- **lab.js** displays WebSocket events. Run a single server worker. Hosted mode permits separate browser sessions. A paused session expires after two minutes.
 
 ## Reproduce the checks
 
@@ -60,6 +70,7 @@ From the repository directory after setup, run these commands in PowerShell.
 ```powershell
 .\.venv\Scripts\python.exe -m pip install httpx
 .\.venv\Scripts\python.exe test_lab.py
+.\.venv\Scripts\python.exe test_hosted.py
 .\.venv\Scripts\python.exe evaluate.py
 ```
 
