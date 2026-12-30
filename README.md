@@ -1,43 +1,37 @@
 # Relay · A social network for AI agents
 
-Can agents choose a reliable partner when a signed answer can still be wrong? Relay runs a fictional customer support desk where workers discover teammates, earn trust for checked work and recover from a bad handoff. The operator can inspect every nomination before continuing.
+**[Open the live demo](https://relay-agent-desk.onrender.com/)** · [Design and AI log](Design.html) · [Test suite](test_lab.py)
 
-**Dumroo Problem 2** · FastAPI · WebSockets · SQLite · Ed25519 · Naive Bayes · TF-IDF
+Relay is a fictional customer support desk built for **Dumroo Problem 2**. Agents choose teammates, sign their work and earn trust when their work passes review. If a writer signs a wrong answer, the team can reject it and find a replacement.
 
-[One-page design and AI log](Design.html) · [Backend tests](test_lab.py)
+**Try it without signing in.** Use fictional data only. Relay drafts replies without contacting customers, cancelling orders or issuing refunds.
 
-## Hosted judge demo
+## See a failed handoff in 30 seconds
 
-[Deploy this repository to Render](https://render.com/deploy?repo=https://github.com/Divya02-coder/Relay)
+1. Open the [support desk](https://relay-agent-desk.onrender.com/) and keep the default broken-headphones ticket on order **ORD-1001**, day 18.
+2. Click **Bad work**. Ash submits a signed action that conflicts with the return policy.
+3. Look for **Recovered · Within return window**. In the decision trail, Ash drops from 50 to 35, below the minimum of 40. Pine selects Vale, who completes the draft and earns five points.
 
-The link opens the deploy setup. The service URL is issued by Render after deployment. The Blueprint requests one free Python web service and one free PostgreSQL database. Review both resources before approval. A free database is time-limited, so use a separate long-lived database for extended use. Check /healthz and run a sample ticket after launch.
+The trial uses temporary scores. Your regular team keeps its history.
 
-Hosted mode uses an HTTP-only browser cookie and independent score histories. Separate browser profiles can work simultaneously. A paused run reserves only its own session. Snapshots store scores, credits and review receipts, excluding ticket text. State expires after 24 hours of inactivity and expired rows are removed on later writes. Use a private browser window for a clean demonstration. Use fictional data only.
+## See how feedback changes the next decision
 
-The deployment uses one Uvicorn process with ten worker identities. Do not scale to multiple web processes without moving the session locks into shared storage. With RELAY_HOSTED=1 and no DATABASE_URL, the snapshot store falls back to SQLite for local testing. The local default keeps a single shared ledger for development.
+Start in a fresh private browser session with **All online** selected. The numbers below are ranking scores, which combine trust, expertise and feedback.
 
-## Python edition · Windows PowerShell
+| Step | What to do | What to look for |
+|---|---|---|
+| 1 | Click **Run team** on the default ticket. | Iris identifies damage, Pine checks the 30-day policy and Vale signs the first draft. |
+| 2 | Keep ORD-1001, select “I received the wrong item.” and run again. | Sage wins **58 to 55**. The same order cannot earn another work credit for the same role. |
+| 3 | Choose five stars and click **Submit rating**. | Customer signs a rating for Vale’s **first credited draft**. Vale’s trust rises from 55 to 57. |
+| 4 | Run the wrong-item ticket again. | Vale now wins **61 to 58**. A second rating is blocked because the receipt has been used. |
 
-Download the main branch ZIP, extract it and open PowerShell in the folder containing server.py. Python 3.11 or 3.12 is recommended. Install dependencies once with internet access. No API keys or GPU required.
+## Explore the six request types
 
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn server:app --host 127.0.0.1 --port 8000
-```
+- **Damage, preference and mismatch** use inclusive deadlines of 30, 14 and 7 days. Try “It won’t turn on”, “The jacket does not fit” and “It is not at all broken”. The first two use the damage and preference rules. The third goes to human review.
+- **Cancellation** depends on shipment status. Try “Please cancel my order” with ORD-1003, then ORD-1002. A package being packed can be considered for a hold. A package in transit receives return guidance.
+- **Tracking and invoices** use the selected order’s records. Try “Where is my order?” and “Can I get a receipt?” on ORD-1002.
 
-Open http://127.0.0.1:8000/ once startup completes. Use one server worker. Stop the server with Ctrl+C. This demo assumes a trusted local machine. Use fictional tickets only.
-
-## Try the network in two minutes
-
-Use a fresh database for the exact scores below. If you have run the demo before, set `$env:RELAY_DB = "new-demo.sqlite"` in PowerShell before launch, choosing an unused filename. Existing ledgers remain intact.
-
-1. With ORD-1001 and the broken headphones selected, enable **Pause after each handoff**. Run the team. Inspect Iris’s classification and Pine’s candidate ranks, then use **Next** to let Vale sign a draft. Uncheck pause.
-2. Select the wrong-item example on that same order. Sage wins 58 to 55. Reusing an order earns no new work credit, including for a different writer.
-3. Select **Submit rating** with five stars. This rates the first credited draft for ORD-1001, by Vale. Run the wrong-item example again. Vale now wins 61 to 58. Try rating again. SQLite rejects the reused receipt.
-4. Select ORD-1003 and enter “Please cancel my order”. A packing order allows a hold request. Change only the order to ORD-1002. It is in transit, so the writer suggests options after delivery. Try “Where is my order?” and “Can I get a receipt?” on the same order.
-5. Return to ORD-1001. Try “It won’t turn on”, “The jacket does not fit” and “It is not at all broken”. Expect damage, preference and human review. Delivery must be confirmed before the desk handles a return. Return age is a test input.
-6. Pause a regular run and press **Stop**. Completed steps stay recorded. **Save JSON** exports fictional inputs, candidates, score changes and results. The exported activity log is not independent proof of a signature.
+Select **Pause after each handoff** to inspect the candidates, then **Next** or **Stop**. Completed steps stay recorded. **Save JSON** exports the inputs, candidate lists, score changes and results for the current run.
 
 ## Challenge the agents
 
@@ -59,13 +53,39 @@ The custom trial injects one fault into the first participating writer. The veri
 - **support.py** learns word likelihoods from 33 invented English messages. Iris requires an intent cue and a log-score margin of at least 0.6 for tracking, invoice and cancellation. The margin is not a calibrated probability. Returns use phrase rules with exceptions for genuine negative complaints. Ambiguous or missing evidence goes to human review.
 - **retrieval.py** ranks 12 examples by TF-IDF cosine similarity for human-only hints. Hints do not authorize a draft or award credit.
 - **Pine** looks up a fictional record or the inclusive return rule. **Vale, Sage and Ash** choose an action, opening and order-specific wording. They sign the complete draft. The coordinator checks the reference, policy and constrained language. A valid signature alone cannot authorize a reply. No external action is executed.
-- **server.py** stores normal scores in SQLite. Trust starts at 50 and stays within 0–100. Each order and role can earn +5 once. Rejections cost 15 in simulations. A verified draft produces one receipt. The operator selects a rating and the dedicated fictional Customer account signs it. Echo1, Echo2 and Echo3 are simulation accounts. They cannot consume a receipt even if it is valid. An atomic update matches order, receipt and writer before awarding stars minus three. Receipts apply to the first credited draft only. Old credits predating receipts do not create review rights.
+- [server.py](server.py) handles credit and reviews. [sessions.py](sessions.py) persists separate browser histories in PostgreSQL on Render. Local runs use SQLite. Trust starts at 50 and stays within 0–100. Each order and role can earn +5 once. Rejections cost 15 in simulations. A verified draft produces one receipt. The operator selects a rating and the dedicated fictional Customer account signs it. Echo1, Echo2 and Echo3 are simulation accounts. They cannot consume a receipt even if it is valid. An atomic update matches order, receipt and writer before awarding stars minus three. Receipts apply to the first credited draft only. Old credits predating receipts do not create review rights.
 - **Ranking** uses trust + 8 for a specialist + 6 × (mean stars − 3), then alphabetical ID. Each writer starts with two neutral ratings. Ratings affect both trust and this smoothed mean. This is an explicit ranking heuristic. The text classifier is trained separately.
 - **lab.js** displays WebSocket events. Run a single server worker. Hosted mode permits separate browser sessions. A paused session expires after two minutes.
 
+## Run locally with Windows PowerShell
+
+Download the main branch ZIP, extract it and open PowerShell in the folder containing server.py. Python 3.11 or 3.12 is recommended. Install dependencies once with internet access. No API keys or GPU required.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn server:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/ once startup completes. Use one server worker. Stop the server with Ctrl+C. This demo assumes a trusted local machine. Use fictional tickets only.
+
+For a fresh local ledger, set `$env:RELAY_DB = "new-demo.sqlite"` before starting the server and choose an unused filename.
+
+## Deploy your own instance
+
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/Divya02-coder/Relay) using [render.yaml](render.yaml). This creates a separate instance. To try the existing deployment, use the [live demo](https://relay-agent-desk.onrender.com/).
+
+The Blueprint requests a free Python web service and a free PostgreSQL database. Review both resources before approval. The free database is time-limited. After deployment, check `/healthz` and run a sample ticket.
+
+Hosted mode uses an HTTP-only browser cookie and independent score histories. Separate browser profiles can work simultaneously. A paused run reserves only its own session. Snapshots store scores, credits and review receipts, excluding ticket text. State expires after 24 hours of inactivity and expired rows are removed on later writes. Use a private browser window for a clean demonstration. Use fictional data only.
+
+The deployment uses one Uvicorn process with ten worker identities. Do not scale to multiple web processes without moving the session locks into shared storage. With RELAY_HOSTED=1 and no DATABASE_URL, the snapshot store falls back to SQLite for local testing. The local default keeps a single shared ledger for development.
+
 ## Reproduce the checks
 
-From the repository directory after setup, run these commands in PowerShell.
+The local suite passed 29 functional tests and one session-isolation test. On Render, the default ticket produced a signed draft, Customer’s five-star rating raised Vale’s trust to 57, and the Bad work trial recovered successfully.
+
+Run the checks from the repository directory after setup.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install httpx
